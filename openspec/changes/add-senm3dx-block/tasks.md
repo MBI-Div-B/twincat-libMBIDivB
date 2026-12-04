@@ -41,7 +41,7 @@ Notes for implementation:
 - [x] 7.1 Add `Hall1 : FB_Senm3dx` driven by `FB_Senm3dxSimulator` to `PRG_EXAMPLE`, and extend `tools/ads_example.py` with the type check of all new members and an Apply of `RangeYMt := 400` that waits for READY and checks `Status.RangeYMt`; verify the script passes against the local runtime
 - [x] 7.2 Link an instance to a real SENM3DX box in the test environment (user adds the box from the ESI), record the exact InfoData `State` link path in the README, and check field values, an Apply from ADS, a panel gain change, and OFFLINE when the controller is unplugged; verify by the user's report
 - [x] 7.3 Check naming and documentation conventions in the new sources (prefixes, PascalCase without data type prefixes, `Ms`/`Mt`/`C` unit suffixes, headers present); verify the grep used for the 1.1.0 release check returns nothing for the new folder
-- [ ] 7.4 Generate `GVL_LibInfo` for 1.2.0, set `Released`, save `MBIDivB.library`, tag `v1.2.0` and publish a GitHub release with the library as asset; verify `pre-commit run --all-files` and the full test suite pass on the tagged commit, and `GVL_LibInfo.Version` reads `1.2.0`
+- [x] 7.4 Generate `GVL_LibInfo` for 1.2.0, set `Released`, save `MBIDivB.library`, tag `v1.2.0` and publish a GitHub release with the library as asset; verify `pre-commit run --all-files` and the full test suite pass on the tagged commit, and `GVL_LibInfo.Version` reads `1.2.0`
 
 ## Workflow follow-up
 
