@@ -1,0 +1,713 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_Senm3dxTest" Id="{56b89567-7543-46f8-8010-19b8f23d5ff4}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    Tests of FB_Senm3dx values, validity, offline detection and averages
+    (specs/senm3dx-sensor), against FB_Senm3dxSimulator. The command
+    handshake is tested in FB_Senm3dxApplyTest.
+
+    Times assume the 1 ms test task: 20 ms = 20 calls. Each test has its own
+    simulator and block. The simulator starts in OP with a valid sample, all
+    gains at code 3 (4000 mT) and all channels on.
+*)
+FUNCTION_BLOCK FB_Senm3dxTest EXTENDS TcUnit.FB_TestSuite
+VAR
+    SimValid : FB_Senm3dxSimulator;
+    HallValid : MBIDivB.FB_Senm3dx;
+    SimAxisOff : FB_Senm3dxSimulator;
+    HallAxisOff : MBIDivB.FB_Senm3dx;
+    SimGap : FB_Senm3dxSimulator;
+    HallGap : MBIDivB.FB_Senm3dx;
+    SimFrozen : FB_Senm3dxSimulator;
+    HallFrozen : MBIDivB.FB_Senm3dx;
+    SimPanel : FB_Senm3dxSimulator;
+    HallPanel : MBIDivB.FB_Senm3dx;
+    SimKept : FB_Senm3dxSimulator;
+    HallKept : MBIDivB.FB_Senm3dx;
+    SimFlags : FB_Senm3dxSimulator;
+    HallFlags : MBIDivB.FB_Senm3dx;
+    SimSafeop : FB_Senm3dxSimulator;
+    HallSafeop : MBIDivB.FB_Senm3dx;
+    SimWc : FB_Senm3dxSimulator;
+    HallWc : MBIDivB.FB_Senm3dx;
+    HallUnlinked : MBIDivB.FB_Senm3dx;
+    SimLinkFlags : FB_Senm3dxSimulator;
+    HallLinkFlags : MBIDivB.FB_Senm3dx;
+    SimNoSensor : FB_Senm3dxSimulator;
+    HallNoSensor : MBIDivB.FB_Senm3dx;
+    SimNaN : FB_Senm3dxSimulator;
+    HallNaN : MBIDivB.FB_Senm3dx;
+    SimConstant : FB_Senm3dxSimulator;
+    HallConstant : MBIDivB.FB_Senm3dx;
+    SimInvalid : FB_Senm3dxSimulator;
+    HallInvalid : MBIDivB.FB_Senm3dx;
+    SimSizeZero : FB_Senm3dxSimulator;
+    HallSizeZero : MBIDivB.FB_Senm3dx;
+    SimSizeChange : FB_Senm3dxSimulator;
+    HallSizeChange : MBIDivB.FB_Senm3dx;
+    SimGainY : FB_Senm3dxSimulator;
+    HallGainY : MBIDivB.FB_Senm3dx;
+    SimEnable : FB_Senm3dxSimulator;
+    HallEnable : MBIDivB.FB_Senm3dx;
+    SimOffline : FB_Senm3dxSimulator;
+    HallOffline : MBIDivB.FB_Senm3dx;
+    HallDefaults : MBIDivB.FB_Senm3dx;
+END_VAR
+VAR CONSTANT
+    OFFLINE : INT := 0;
+    NO_SENSOR : INT := 1;
+    READY : INT := 2;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+ValidSample();
+AxisOff();
+DataValidGap();
+FrozenImage();
+PanelChange();
+SettingsKeptWhileOffline();
+DeviceFlags();
+BoxInSafeop();
+WorkingCounterError();
+UnlinkedEcState();
+LinkFlagsIgnored();
+SensorNotOperational();
+NaNOnEveryPath();
+ConstantFieldFiltered();
+SingleInvalidSample();
+FilterSizeZero();
+FilterSizeChangeRestarts();
+GainChangeRestartsOnlyThatAxis();
+ChannelChangeRestartsAxis();
+OfflineRestartsAverages();
+ConfigurationDefaults();
+]]></ST>
+    </Implementation>
+    <Method Name="AxisOff" Id="{4aee97c5-8308-4460-af35-f8690afc22e8}">
+      <Declaration><![CDATA[
+METHOD PRIVATE AxisOff
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('AxisOff');
+
+SimAxisOff.FieldY := 1.0;
+SimAxisOff.PanelSetEnable(Axis := 1, Enabled := FALSE);
+Run(Sim := SimAxisOff, Hall := HallAxisOff, Calls := 2);
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallAxisOff.Status.FieldYMt), Message := 'FieldYMt NaN');
+AssertFalse(Condition := HallAxisOff.Status.EnableY, Message := 'EnableY');
+AssertTrue(Condition := HallAxisOff.Status.DataValid, Message := 'DataValid');
+AssertEquals_INT(Expected := READY, Actual := HallAxisOff.Status.State, Message := 'State');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BoxInSafeop" Id="{8fa4d43c-37f3-4039-8287-4d007defda83}">
+      <Declaration><![CDATA[
+(*
+    SAFEOP while the counter advances is offline; back in OP the error
+    clears by itself.
+*)
+METHOD PRIVATE BoxInSafeop
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('BoxInSafeop');
+
+SimSafeop.FieldX := 3.0;
+Run(Sim := SimSafeop, Hall := HallSafeop, Calls := 5);
+SimSafeop.Op := FALSE;
+Run(Sim := SimSafeop, Hall := HallSafeop, Calls := 3);
+AssertEquals_INT(Expected := OFFLINE, Actual := HallSafeop.Status.State, Message := 'State in SAFEOP');
+AssertTrue(Condition := HallSafeop.Status.Error, Message := 'Error in SAFEOP');
+AssertEquals_STRING(Expected := 'Offline: EtherCAT state SAFEOP', Actual := HallSafeop.Status.ErrorText, Message := 'ErrorText');
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallSafeop.Status.FieldXMt), Message := 'FieldXMt NaN');
+AssertEquals_UINT(Expected := 4, Actual := HallSafeop.Status.EcState, Message := 'Status.EcState');
+
+SimSafeop.Op := TRUE;
+Run(Sim := SimSafeop, Hall := HallSafeop, Calls := 2);
+AssertEquals_INT(Expected := READY, Actual := HallSafeop.Status.State, Message := 'State after recovery');
+AssertFalse(Condition := HallSafeop.Status.Error, Message := 'Error after recovery');
+AssertEquals_REAL(Expected := 3.0, Actual := HallSafeop.Status.FieldXMt, Delta := 1.0E-6, Message := 'FieldXMt after recovery');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ChannelChangeRestartsAxis" Id="{1e40b536-6e14-4710-a80b-cb45b4bdfe89}">
+      <Declaration><![CDATA[
+METHOD PRIVATE ChannelChangeRestartsAxis
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ChannelChangeRestartsAxis');
+
+SimEnable.FieldX := 1.0;
+Run(Sim := SimEnable, Hall := HallEnable, Calls := 10);
+SimEnable.PanelSetEnable(Axis := 0, Enabled := FALSE);
+Run(Sim := SimEnable, Hall := HallEnable, Calls := 1);
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallEnable.Status.FieldXFilteredMt), Message := 'X average empty while off');
+SimEnable.PanelSetEnable(Axis := 0, Enabled := TRUE);
+SimEnable.FieldX := 4.0;
+Run(Sim := SimEnable, Hall := HallEnable, Calls := 3);
+AssertEquals_REAL(Expected := 4.0, Actual := HallEnable.Status.FieldXFilteredMt, Delta := 1.0E-6, Message := 'only samples after switching on');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfigurationDefaults" Id="{5dbbfaa6-c333-4ba0-a50e-6058dc52af6b}">
+      <Declaration><![CDATA[
+METHOD PRIVATE ConfigurationDefaults
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ConfigurationDefaults');
+
+AssertEquals_INT(Expected := 4000, Actual := HallDefaults.Cfg.RangeXMt, Message := 'RangeXMt');
+AssertEquals_INT(Expected := 4000, Actual := HallDefaults.Cfg.RangeYMt, Message := 'RangeYMt');
+AssertEquals_INT(Expected := 4000, Actual := HallDefaults.Cfg.RangeZMt, Message := 'RangeZMt');
+AssertTrue(Condition := HallDefaults.Cfg.EnableX AND HallDefaults.Cfg.EnableY AND HallDefaults.Cfg.EnableZ, Message := 'enables');
+AssertEquals_DINT(Expected := 50, Actual := HallDefaults.Cfg.FilterSize, Message := 'FilterSize');
+AssertEquals_INT(Expected := OFFLINE, Actual := HallDefaults.Status.State, Message := 'State before the first call');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConstantFieldFiltered" Id="{5c2691e2-4ac9-4045-a24d-d650d6682cb7}">
+      <Declaration><![CDATA[
+METHOD PRIVATE ConstantFieldFiltered
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ConstantFieldFiltered');
+
+HallConstant.Cfg.FilterSize := 10;
+SimConstant.FieldX := 5.0;
+SimConstant.Temperature := 21.0;
+Run(Sim := SimConstant, Hall := HallConstant, Calls := 25);
+AssertEquals_REAL(Expected := 5.0, Actual := HallConstant.Status.FieldXFilteredMt, Delta := 1.0E-6, Message := 'FieldXFilteredMt');
+AssertEquals_REAL(Expected := 21.0, Actual := HallConstant.Status.TemperatureFilteredC, Delta := 1.0E-6, Message := 'TemperatureFilteredC');
+AssertEquals_DINT(Expected := 10, Actual := HallConstant.Status.FilterSize, Message := 'Status.FilterSize');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DataValidGap" Id="{c47a856b-b967-45ff-bd24-b19ae1f07c55}">
+      <Declaration><![CDATA[
+METHOD PRIVATE DataValidGap
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('DataValidGap');
+
+Run(Sim := SimGap, Hall := HallGap, Calls := 5);
+SimGap.DataValid := FALSE;
+Run(Sim := SimGap, Hall := HallGap, Calls := 3);
+AssertFalse(Condition := HallGap.Status.DataValid, Message := 'DataValid during the gap');
+AssertEquals_INT(Expected := READY, Actual := HallGap.Status.State, Message := 'State during the gap');
+AssertFalse(Condition := HallGap.Status.Error, Message := 'Error during the gap');
+SimGap.DataValid := TRUE;
+Run(Sim := SimGap, Hall := HallGap, Calls := 1);
+AssertTrue(Condition := HallGap.Status.DataValid, Message := 'DataValid after the gap');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceFlags" Id="{73a691b1-704a-43b3-af35-cf5648c74498}">
+      <Declaration><![CDATA[
+METHOD PRIVATE DeviceFlags
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('DeviceFlags');
+
+SimFlags.ChipStatus := 16#20;
+Run(Sim := SimFlags, Hall := HallFlags, Calls := 2);
+AssertTrue(Condition := HallFlags.Status.SensorOperational, Message := 'SensorOperational');
+AssertTrue(Condition := HallFlags.Status.CalValid, Message := 'CalValid');
+AssertEquals_UINT(Expected := 32768, Actual := HallFlags.Status.RawX, Message := 'RawX');
+AssertEquals_UINT(Expected := 19913, Actual := HallFlags.Status.RawT, Message := 'RawT');
+AssertEquals_USINT(Expected := 16#20, Actual := HallFlags.Status.ChipStatus, Message := 'ChipStatus');
+AssertEquals_UINT(Expected := HallFlags.SampleCounter, Actual := HallFlags.Status.SampleCounter, Message := 'SampleCounter');
+
+SimFlags.Overrange := TRUE;
+Run(Sim := SimFlags, Hall := HallFlags, Calls := 1);
+AssertTrue(Condition := HallFlags.Status.Overrange, Message := 'Overrange');
+AssertFalse(Condition := HallFlags.Status.Error, Message := 'no error on overrange');
+
+SimFlags.Overrange := FALSE;
+SimFlags.CalValid := FALSE;
+SimFlags.CalCorrupt := TRUE;
+SimFlags.AsicEepromInvalid := TRUE;
+Run(Sim := SimFlags, Hall := HallFlags, Calls := 1);
+AssertTrue(Condition := HallFlags.Status.CalCorrupt, Message := 'CalCorrupt');
+AssertFalse(Condition := HallFlags.Status.CalValid, Message := 'CalValid with corrupt calibration');
+AssertTrue(Condition := HallFlags.Status.AsicEepromInvalid, Message := 'AsicEepromInvalid');
+AssertFalse(Condition := HallFlags.Status.Overrange, Message := 'Overrange cleared');
+AssertFalse(Condition := HallFlags.Status.Error, Message := 'no error on calibration or EEPROM flags');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="FilterSizeChangeRestarts" Id="{431ec844-7524-4ea2-a8af-7e254f4669e4}">
+      <Declaration><![CDATA[
+METHOD PRIVATE FilterSizeChangeRestarts
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('FilterSizeChangeRestarts');
+
+SimSizeChange.FieldX := 1.0;
+SimSizeChange.FieldY := 1.0;
+SimSizeChange.FieldZ := 1.0;
+SimSizeChange.Temperature := 1.0;
+Run(Sim := SimSizeChange, Hall := HallSizeChange, Calls := 10);
+HallSizeChange.Cfg.FilterSize := 20;
+SimSizeChange.FieldX := 3.0;
+SimSizeChange.FieldY := 3.0;
+SimSizeChange.FieldZ := 3.0;
+SimSizeChange.Temperature := 3.0;
+Run(Sim := SimSizeChange, Hall := HallSizeChange, Calls := 1);
+AssertEquals_REAL(Expected := 3.0, Actual := HallSizeChange.Status.FieldXFilteredMt, Delta := 1.0E-6, Message := 'X restarted');
+AssertEquals_REAL(Expected := 3.0, Actual := HallSizeChange.Status.FieldYFilteredMt, Delta := 1.0E-6, Message := 'Y restarted');
+AssertEquals_REAL(Expected := 3.0, Actual := HallSizeChange.Status.FieldZFilteredMt, Delta := 1.0E-6, Message := 'Z restarted');
+AssertEquals_REAL(Expected := 3.0, Actual := HallSizeChange.Status.TemperatureFilteredC, Delta := 1.0E-6, Message := 'temperature restarted');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="FilterSizeZero" Id="{3f08b4de-84de-4e25-9480-a62cce3b632f}">
+      <Declaration><![CDATA[
+METHOD PRIVATE FilterSizeZero
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('FilterSizeZero');
+
+HallSizeZero.Cfg.FilterSize := 0;
+SimSizeZero.FieldX := 1.0;
+Run(Sim := SimSizeZero, Hall := HallSizeZero, Calls := 1);
+AssertEquals_DINT(Expected := 1, Actual := HallSizeZero.Cfg.FilterSize, Message := 'Cfg.FilterSize written back');
+AssertEquals_DINT(Expected := 1, Actual := HallSizeZero.Status.FilterSize, Message := 'Status.FilterSize');
+SimSizeZero.FieldX := 3.0;
+Run(Sim := SimSizeZero, Hall := HallSizeZero, Calls := 1);
+AssertEquals_REAL(Expected := 3.0, Actual := HallSizeZero.Status.FieldXFilteredMt, Delta := 1.0E-6, Message := 'size 1 averages one sample');
+
+HallSizeZero.Cfg.FilterSize := 100000;
+Run(Sim := SimSizeZero, Hall := HallSizeZero, Calls := 1);
+AssertEquals_DINT(Expected := 1000, Actual := HallSizeZero.Cfg.FilterSize, Message := 'limited to AI_FILTER_MAX_LENGTH');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="FrozenImage" Id="{bce6a407-f8da-40f4-8238-5680196966d5}">
+      <Declaration><![CDATA[
+(*
+    A frozen image keeps DataValid and finite values; after 20 unchanged
+    1 ms reads the device is offline and every value is NaN.
+*)
+METHOD PRIVATE FrozenImage
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('FrozenImage');
+
+SimFrozen.FieldX := 5.0;
+Run(Sim := SimFrozen, Hall := HallFrozen, Calls := 10);
+SimFrozen.Frozen := TRUE;
+Run(Sim := SimFrozen, Hall := HallFrozen, Calls := 19);
+AssertEquals_INT(Expected := READY, Actual := HallFrozen.Status.State, Message := 'still READY after 19 unchanged reads');
+AssertEquals_REAL(Expected := 5.0, Actual := HallFrozen.Status.FieldXMt, Delta := 1.0E-6, Message := 'FieldXMt before detection');
+
+Run(Sim := SimFrozen, Hall := HallFrozen, Calls := 1);
+AssertEquals_INT(Expected := OFFLINE, Actual := HallFrozen.Status.State, Message := 'OFFLINE after 20 unchanged reads');
+AssertTrue(Condition := HallFrozen.Status.Error, Message := 'Error');
+AssertEquals_STRING(Expected := 'Offline: sample counter stagnant', Actual := HallFrozen.Status.ErrorText, Message := 'ErrorText');
+AssertFalse(Condition := HallFrozen.Status.DataValid, Message := 'DataValid');
+AssertTrue(Condition := AllNaN(Hall := HallFrozen), Message := 'all values NaN');
+
+SimFrozen.Frozen := FALSE;
+Run(Sim := SimFrozen, Hall := HallFrozen, Calls := 1);
+AssertEquals_INT(Expected := READY, Actual := HallFrozen.Status.State, Message := 'READY when the counter advances');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GainChangeRestartsOnlyThatAxis" Id="{bf9a6079-6fd9-41f8-817b-2a2a1e44ffd4}">
+      <Declaration><![CDATA[
+(*
+    Y from +/-20 mT to +/-400 mT: the Y average restarts, X, Z and the
+    temperature continue (filter size 50, so no sample drops out).
+*)
+METHOD PRIVATE GainChangeRestartsOnlyThatAxis
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('GainChangeRestartsOnlyThatAxis');
+
+SimGainY.PanelSetGain(Axis := 1, Code := 0);
+SimGainY.FieldX := 1.0;
+SimGainY.FieldY := 2.0;
+SimGainY.FieldZ := 3.0;
+SimGainY.Temperature := 20.0;
+Run(Sim := SimGainY, Hall := HallGainY, Calls := 10);
+AssertEquals_INT(Expected := 20, Actual := HallGainY.Status.RangeYMt, Message := 'Y at 20 mT');
+
+SimGainY.PanelSetGain(Axis := 1, Code := 2);
+SimGainY.FieldX := 12.0;
+SimGainY.FieldY := 8.0;
+SimGainY.FieldZ := 14.0;
+SimGainY.Temperature := 31.0;
+Run(Sim := SimGainY, Hall := HallGainY, Calls := 1);
+AssertEquals_INT(Expected := 400, Actual := HallGainY.Status.RangeYMt, Message := 'Y at 400 mT');
+AssertEquals_REAL(Expected := 8.0, Actual := HallGainY.Status.FieldYFilteredMt, Delta := 1.0E-6, Message := 'Y only after the change');
+AssertEquals_REAL(Expected := 2.0, Actual := HallGainY.Status.FieldXFilteredMt, Delta := 1.0E-5, Message := 'X continues: (10 x 1 + 12) / 11');
+AssertEquals_REAL(Expected := 4.0, Actual := HallGainY.Status.FieldZFilteredMt, Delta := 1.0E-5, Message := 'Z continues: (10 x 3 + 14) / 11');
+AssertEquals_REAL(Expected := 21.0, Actual := HallGainY.Status.TemperatureFilteredC, Delta := 1.0E-5, Message := 'T continues: (10 x 20 + 31) / 11');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="LinkFlagsIgnored" Id="{e88a47f2-6c86-450e-81fd-a041caf456ee}">
+      <Declaration><![CDATA[
+(*
+    The upper bits of EcState are link and error flags; a real box in OP
+    reads 16#3C08. They neither make the block offline nor appear in the
+    cause text, which names the state of the low nibble.
+*)
+METHOD PRIVATE LinkFlagsIgnored
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('LinkFlagsIgnored');
+
+SimLinkFlags.LinkFlags := 16#3C00;
+Run(Sim := SimLinkFlags, Hall := HallLinkFlags, Calls := 5);
+AssertEquals_INT(Expected := READY, Actual := HallLinkFlags.Status.State, Message := 'State in OP');
+AssertEquals_UINT(Expected := 16#3C08, Actual := HallLinkFlags.Status.EcState, Message := 'Status.EcState in OP');
+
+SimLinkFlags.Op := FALSE;
+Run(Sim := SimLinkFlags, Hall := HallLinkFlags, Calls := 1);
+AssertEquals_INT(Expected := OFFLINE, Actual := HallLinkFlags.Status.State, Message := 'State in SAFEOP');
+AssertEquals_STRING(Expected := 'Offline: EtherCAT state SAFEOP', Actual := HallLinkFlags.Status.ErrorText, Message := 'ErrorText');
+AssertEquals_UINT(Expected := 16#3C04, Actual := HallLinkFlags.Status.EcState, Message := 'Status.EcState in SAFEOP');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NaNOnEveryPath" Id="{842c9db7-4573-47c8-90ad-bd323c60d069}">
+      <Declaration><![CDATA[
+(*
+    NaN through every value path: valid flag with NaN values, axis off,
+    sensor lost and offline. The test completing without a runtime exception
+    is part of the check.
+*)
+METHOD PRIVATE NaNOnEveryPath
+VAR
+    NaN : REAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('NaNOnEveryPath');
+
+NaN := MBIDivB.F_RealNaN();
+SimNaN.FieldX := 1.0;
+SimNaN.FieldY := 1.0;
+SimNaN.FieldZ := 1.0;
+SimNaN.Temperature := 1.0;
+Run(Sim := SimNaN, Hall := HallNaN, Calls := 5);
+
+// DataValid set, values NaN: passed through, not averaged
+SimNaN.FieldX := NaN;
+SimNaN.FieldY := NaN;
+SimNaN.FieldZ := NaN;
+SimNaN.Temperature := NaN;
+Run(Sim := SimNaN, Hall := HallNaN, Calls := 5);
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallNaN.Status.FieldXMt), Message := 'FieldXMt');
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallNaN.Status.FieldYMt), Message := 'FieldYMt');
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallNaN.Status.FieldZMt), Message := 'FieldZMt');
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallNaN.Status.TemperatureC), Message := 'TemperatureC');
+AssertEquals_REAL(Expected := 1.0, Actual := HallNaN.Status.FieldXFilteredMt, Delta := 1.0E-6, Message := 'NaN not averaged (X)');
+AssertEquals_REAL(Expected := 1.0, Actual := HallNaN.Status.TemperatureFilteredC, Delta := 1.0E-6, Message := 'NaN not averaged (T)');
+
+// Axis off, sensor lost, offline
+SimNaN.PanelSetEnable(Axis := 2, Enabled := FALSE);
+Run(Sim := SimNaN, Hall := HallNaN, Calls := 2);
+SimNaN.SensorOperational := FALSE;
+Run(Sim := SimNaN, Hall := HallNaN, Calls := 2);
+AssertTrue(Condition := AllNaN(Hall := HallNaN), Message := 'all NaN without sensor');
+SimNaN.Op := FALSE;
+Run(Sim := SimNaN, Hall := HallNaN, Calls := 2);
+AssertTrue(Condition := AllNaN(Hall := HallNaN), Message := 'all NaN offline');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OfflineRestartsAverages" Id="{d08a62a4-a4d8-4c6e-bff7-badb6a934db5}">
+      <Declaration><![CDATA[
+METHOD PRIVATE OfflineRestartsAverages
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('OfflineRestartsAverages');
+
+SimOffline.FieldX := 1.0;
+SimOffline.Temperature := 1.0;
+Run(Sim := SimOffline, Hall := HallOffline, Calls := 10);
+SimOffline.WcError := TRUE;
+Run(Sim := SimOffline, Hall := HallOffline, Calls := 1);
+SimOffline.WcError := FALSE;
+SimOffline.FieldX := 6.0;
+SimOffline.Temperature := 6.0;
+Run(Sim := SimOffline, Hall := HallOffline, Calls := 2);
+AssertEquals_REAL(Expected := 6.0, Actual := HallOffline.Status.FieldXFilteredMt, Delta := 1.0E-6, Message := 'X only after offline');
+AssertEquals_REAL(Expected := 6.0, Actual := HallOffline.Status.TemperatureFilteredC, Delta := 1.0E-6, Message := 'T only after offline');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PanelChange" Id="{a03c4bbd-b1c7-4e1f-be4c-77b5ddc5475c}">
+      <Declaration><![CDATA[
+(*
+    Settings in effect for all four gain codes, changed at the panel.
+*)
+METHOD PRIVATE PanelChange
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('PanelChange');
+
+Run(Sim := SimPanel, Hall := HallPanel, Calls := 2);
+AssertEquals_INT(Expected := 4000, Actual := HallPanel.Status.RangeZMt, Message := 'Z at start');
+SimPanel.PanelSetGain(Axis := 0, Code := 0);
+SimPanel.PanelSetGain(Axis := 1, Code := 1);
+SimPanel.PanelSetGain(Axis := 2, Code := 2);
+Run(Sim := SimPanel, Hall := HallPanel, Calls := 1);
+AssertEquals_USINT(Expected := 2, Actual := HallPanel.Status.GainCodeZ, Message := 'GainCodeZ');
+AssertEquals_INT(Expected := 400, Actual := HallPanel.Status.RangeZMt, Message := 'RangeZMt');
+AssertEquals_USINT(Expected := 0, Actual := HallPanel.Status.GainCodeX, Message := 'GainCodeX');
+AssertEquals_INT(Expected := 20, Actual := HallPanel.Status.RangeXMt, Message := 'RangeXMt');
+AssertEquals_USINT(Expected := 1, Actual := HallPanel.Status.GainCodeY, Message := 'GainCodeY');
+AssertEquals_INT(Expected := 40, Actual := HallPanel.Status.RangeYMt, Message := 'RangeYMt');
+AssertTrue(Condition := HallPanel.Status.EnableX AND HallPanel.Status.EnableY AND HallPanel.Status.EnableZ, Message := 'channels on');
+AssertEquals_UDINT(Expected := 0, Actual := SimPanel.CommandsReceived, Message := 'no command from the block');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SensorNotOperational" Id="{32c3ea6f-1494-431e-a7cf-8929af89f677}">
+      <Declaration><![CDATA[
+METHOD PRIVATE SensorNotOperational
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('SensorNotOperational');
+
+Run(Sim := SimNoSensor, Hall := HallNoSensor, Calls := 3);
+SimNoSensor.SensorOperational := FALSE;
+Run(Sim := SimNoSensor, Hall := HallNoSensor, Calls := 1);
+AssertEquals_INT(Expected := NO_SENSOR, Actual := HallNoSensor.Status.State, Message := 'State');
+AssertEquals_STRING(Expected := 'NO_SENSOR', Actual := HallNoSensor.Status.StateText, Message := 'StateText');
+AssertTrue(Condition := HallNoSensor.Status.Error, Message := 'Error');
+AssertEquals_STRING(Expected := 'Sensor not operational', Actual := HallNoSensor.Status.ErrorText, Message := 'ErrorText');
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallNoSensor.Status.FieldXMt), Message := 'FieldXMt NaN as sent');
+AssertFalse(Condition := HallNoSensor.Status.SensorOperational, Message := 'Status.SensorOperational');
+
+SimNoSensor.SensorOperational := TRUE;
+Run(Sim := SimNoSensor, Hall := HallNoSensor, Calls := 1);
+AssertEquals_INT(Expected := READY, Actual := HallNoSensor.Status.State, Message := 'READY again');
+AssertFalse(Condition := HallNoSensor.Status.Error, Message := 'error cleared');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SettingsKeptWhileOffline" Id="{872d84e1-bb3c-401f-a9b8-fe1492b10f43}">
+      <Declaration><![CDATA[
+METHOD PRIVATE SettingsKeptWhileOffline
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('SettingsKeptWhileOffline');
+
+SimKept.PanelSetGain(Axis := 1, Code := 1);
+Run(Sim := SimKept, Hall := HallKept, Calls := 2);
+SimKept.Op := FALSE;
+SimKept.PanelSetGain(Axis := 1, Code := 2);
+SimKept.PanelSetEnable(Axis := 1, Enabled := FALSE);
+Run(Sim := SimKept, Hall := HallKept, Calls := 2);
+AssertEquals_INT(Expected := OFFLINE, Actual := HallKept.Status.State, Message := 'State');
+AssertEquals_INT(Expected := 40, Actual := HallKept.Status.RangeYMt, Message := 'last online range');
+AssertTrue(Condition := HallKept.Status.EnableY, Message := 'last online enable');
+
+SimKept.Op := TRUE;
+Run(Sim := SimKept, Hall := HallKept, Calls := 1);
+AssertEquals_INT(Expected := 400, Actual := HallKept.Status.RangeYMt, Message := 'range when online again');
+AssertFalse(Condition := HallKept.Status.EnableY, Message := 'enable when online again');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SingleInvalidSample" Id="{da848182-814e-4622-ada1-eac1d430c38c}">
+      <Declaration><![CDATA[
+(*
+    An invalid sample neither contributes nor restarts the average.
+*)
+METHOD PRIVATE SingleInvalidSample
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('SingleInvalidSample');
+
+SimInvalid.FieldX := 5.0;
+Run(Sim := SimInvalid, Hall := HallInvalid, Calls := 3);
+SimInvalid.DataValid := FALSE;
+Run(Sim := SimInvalid, Hall := HallInvalid, Calls := 1);
+SimInvalid.DataValid := TRUE;
+AssertEquals_REAL(Expected := 5.0, Actual := HallInvalid.Status.FieldXFilteredMt, Delta := 1.0E-6, Message := 'stays 5.0');
+SimInvalid.FieldX := 7.0;
+Run(Sim := SimInvalid, Hall := HallInvalid, Calls := 1);
+AssertEquals_REAL(Expected := 5.5, Actual := HallInvalid.Status.FieldXFilteredMt, Delta := 1.0E-6, Message := '(3 x 5 + 7) / 4: no restart, no contribution');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="UnlinkedEcState" Id="{4b6928ae-5452-4be3-83d5-2265c3ae3b1e}">
+      <Declaration><![CDATA[
+(*
+    Without a link (and without simulator), EcState reads 0.
+*)
+METHOD PRIVATE UnlinkedEcState
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('UnlinkedEcState');
+
+HallUnlinked();
+AssertEquals_INT(Expected := OFFLINE, Actual := HallUnlinked.Status.State, Message := 'State');
+AssertEquals_STRING(Expected := 'OFFLINE', Actual := HallUnlinked.Status.StateText, Message := 'StateText');
+AssertEquals_STRING(Expected := 'Offline: EtherCAT state 0', Actual := HallUnlinked.Status.ErrorText, Message := 'ErrorText');
+AssertTrue(Condition := AllNaN(Hall := HallUnlinked), Message := 'all values NaN');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ValidSample" Id="{dbf4b200-133c-4a20-9760-0a4e50b84cd1}">
+      <Declaration><![CDATA[
+METHOD PRIVATE ValidSample
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ValidSample');
+
+SimValid.FieldX := 12.5;
+SimValid.FieldY := -3.0;
+SimValid.FieldZ := 0.25;
+SimValid.Temperature := 23.1;
+Run(Sim := SimValid, Hall := HallValid, Calls := 1);
+AssertEquals_REAL(Expected := 12.5, Actual := HallValid.Status.FieldXMt, Delta := 1.0E-6, Message := 'FieldXMt in the same cycle');
+AssertEquals_REAL(Expected := -3.0, Actual := HallValid.Status.FieldYMt, Delta := 1.0E-6, Message := 'FieldYMt');
+AssertEquals_REAL(Expected := 0.25, Actual := HallValid.Status.FieldZMt, Delta := 1.0E-6, Message := 'FieldZMt');
+AssertEquals_REAL(Expected := 23.1, Actual := HallValid.Status.TemperatureC, Delta := 1.0E-5, Message := 'TemperatureC');
+AssertTrue(Condition := HallValid.Status.DataValid, Message := 'DataValid');
+AssertEquals_INT(Expected := READY, Actual := HallValid.Status.State, Message := 'READY in the first call');
+AssertFalse(Condition := HallValid.Status.Error, Message := 'Error');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="WorkingCounterError" Id="{70293abe-cd6f-4234-8dcf-fe16aac98e7b}">
+      <Declaration><![CDATA[
+METHOD PRIVATE WorkingCounterError
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('WorkingCounterError');
+
+Run(Sim := SimWc, Hall := HallWc, Calls := 3);
+SimWc.WcError := TRUE;
+Run(Sim := SimWc, Hall := HallWc, Calls := 1);
+AssertEquals_INT(Expected := OFFLINE, Actual := HallWc.Status.State, Message := 'State');
+AssertEquals_STRING(Expected := 'Offline: working counter error', Actual := HallWc.Status.ErrorText, Message := 'ErrorText');
+SimWc.WcError := FALSE;
+Run(Sim := SimWc, Hall := HallWc, Calls := 1);
+AssertEquals_INT(Expected := READY, Actual := HallWc.Status.State, Message := 'READY after recovery');
+AssertFalse(Condition := HallWc.Status.Error, Message := 'Error after recovery');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="AllNaN" Id="{e28680e2-2f22-46af-984e-8faa0d8e9bea}">
+      <Declaration><![CDATA[
+(*
+    TRUE if every field and temperature value of Hall.Status, filtered or
+    not, is NaN.
+*)
+METHOD PRIVATE AllNaN : BOOL
+VAR_IN_OUT
+    Hall : MBIDivB.FB_Senm3dx;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+AllNaN := MBIDivB.F_IsNaN(Value := Hall.Status.FieldXMt)
+    AND MBIDivB.F_IsNaN(Value := Hall.Status.FieldYMt)
+    AND MBIDivB.F_IsNaN(Value := Hall.Status.FieldZMt)
+    AND MBIDivB.F_IsNaN(Value := Hall.Status.TemperatureC)
+    AND MBIDivB.F_IsNaN(Value := Hall.Status.FieldXFilteredMt)
+    AND MBIDivB.F_IsNaN(Value := Hall.Status.FieldYFilteredMt)
+    AND MBIDivB.F_IsNaN(Value := Hall.Status.FieldZFilteredMt)
+    AND MBIDivB.F_IsNaN(Value := Hall.Status.TemperatureFilteredC);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Run" Id="{c94a7f1d-b4c5-4104-866e-9aa66a9bd4a8}">
+      <Declaration><![CDATA[
+(*
+    Simulates Calls cycles: simulator first, then the block.
+*)
+METHOD PRIVATE Run
+VAR_IN_OUT
+    Sim : FB_Senm3dxSimulator;
+    Hall : MBIDivB.FB_Senm3dx;
+END_VAR
+VAR_INPUT
+    Calls : INT;
+END_VAR
+VAR
+    Call : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+FOR Call := 1 TO Calls DO
+    Sim(Sensor := Hall);
+    Hall();
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

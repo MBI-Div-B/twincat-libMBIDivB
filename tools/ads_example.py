@@ -5,6 +5,7 @@ Checks, against a running PLC:
   so TwincatAds creates an attribute for it instead of skipping it;
 - the command handshake on counter/timer, trigger and waveform;
 - a live gain change of the Femto amplifier and its settling state;
+- an Apply of a SENM3Dx range against the simulated controller;
 - a trigger-gated acquisition and the readout of a data array;
 - the library version symbol GVL_LibInfo.Version.
 
@@ -47,6 +48,11 @@ INSTANCE_STRUCTS = {
         "Cfg": "ST_ShutdownCfg",
         "Status": "ST_ShutdownStatus",
     },
+    "Hall1": {
+        "Cmd": "ST_Senm3dxCmd",
+        "Cfg": "ST_Senm3dxCfg",
+        "Status": "ST_Senm3dxStatus",
+    },
 }
 
 # State codes used below, see the E_*State enumerations of the library.
@@ -54,6 +60,10 @@ CT_IDLE, CT_INTEGRATING = 0, 1
 TRIG_IDLE, TRIG_DELAY = 0, 1
 AO_WAVEFORM_IDLE, AO_WAVEFORM_PLAYING = 1, 2
 FEMTO_READY, FEMTO_SETTLING = 0, 1
+SENM3DX_READY, SENM3DX_APPLYING = 2, 3
+
+# Range of the simulated SENM3Dx controller at PLC start, mT.
+SENM3DX_START_RANGE_MT = 4000
 
 # PRG_EXAMPLE simulates 1.0 V on Ai2, the input of Femto1.
 FEMTO_INPUT_V = 1.0
@@ -318,6 +328,35 @@ def check_femto_gain_change(plc: pyads.Connection) -> None:
     write(plc, f"{PROGRAM}.Femto1.Cfg.GainExponent", 3)
 
 
+def check_senm3dx_apply(plc: pyads.Connection) -> None:
+    """Apply RangeYMt 400 through the device handshake, then restore it."""
+    wait_until(
+        lambda: status(plc, "Hall1", "State") == SENM3DX_READY,
+        "Hall1 to be READY before the Apply",
+    )
+    write(plc, f"{PROGRAM}.Hall1.Cfg.RangeYMt", 400)
+    send_command(plc, "Hall1", "Apply")
+    state = status(plc, "Hall1", "State")
+    expect(
+        state in (SENM3DX_APPLYING, SENM3DX_READY),
+        f"state after the handshake must be APPLYING or READY, got {state}",
+    )
+    wait_until(
+        lambda: status(plc, "Hall1", "State") == SENM3DX_READY,
+        "Hall1 to be READY after the Apply",
+    )
+    expect(not status(plc, "Hall1", "Error"), "no error after a valid Apply")
+    range_y = status(plc, "Hall1", "RangeYMt")
+    expect(range_y == 400, f"Status.RangeYMt {range_y}, expected 400")
+
+    write(plc, f"{PROGRAM}.Hall1.Cfg.RangeYMt", SENM3DX_START_RANGE_MT)
+    send_command(plc, "Hall1", "Apply")
+    wait_until(
+        lambda: status(plc, "Hall1", "State") == SENM3DX_READY,
+        "Hall1 to be READY after restoring RangeYMt",
+    )
+
+
 CHECKS = [
     check_attribute_types,
     check_library_version,
@@ -327,6 +366,7 @@ CHECKS = [
     check_gated_acquisition,
     check_waveform,
     check_femto_gain_change,
+    check_senm3dx_apply,
 ]
 
 

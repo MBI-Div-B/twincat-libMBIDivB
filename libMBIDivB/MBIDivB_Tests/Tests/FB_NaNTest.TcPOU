@@ -1,0 +1,113 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_NaNTest" Id="{40b729b0-2ecd-4bd8-9bf8-d50439145818}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    Tests of F_RealNaN and F_IsNaN (add-senm3dx-block, design Decision 4).
+    Special values are built from their bit patterns, so no test relies on
+    floating-point arithmetic with NaN.
+*)
+FUNCTION_BLOCK FB_NaNTest EXTENDS TcUnit.FB_TestSuite
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+RealNaNIsNaN();
+NumbersAreNotNaN();
+DeviceNaNPattern();
+NegativeNaN();
+]]></ST>
+    </Implementation>
+    <Method Name="DeviceNaNPattern" Id="{877cad0d-bff3-41e2-a51f-f40bc074f7e2}">
+      <Declaration><![CDATA[
+(*
+    The SENM3Dx controller sends C's NAN, the quiet NaN 16#7FC00000; a
+    signaling NaN must be detected as well.
+*)
+METHOD PRIVATE DeviceNaNPattern
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('DeviceNaNPattern');
+
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := FromBits(Bits := 16#7FC00000)), Message := 'quiet NaN 16#7FC00000');
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := FromBits(Bits := 16#7F800001)), Message := 'signaling NaN 16#7F800001');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="FromBits" Id="{f6c74897-97b2-4ae5-a1ce-5a469ab575cc}">
+      <Declaration><![CDATA[
+(*
+    Returns the REAL with the given IEEE 754 bit pattern.
+*)
+METHOD PRIVATE FromBits : REAL
+VAR_INPUT
+    Bits : DWORD;
+END_VAR
+VAR
+    Pattern : MBIDivB.U_RealBits;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+Pattern.Bits := Bits;
+FromBits := Pattern.Value;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NegativeNaN" Id="{ada18c72-0cd0-437e-9fe1-130cc485ead0}">
+      <Declaration><![CDATA[
+METHOD PRIVATE NegativeNaN
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('NegativeNaN');
+
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := FromBits(Bits := 16#FFC00000)), Message := 'negative quiet NaN');
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := FromBits(Bits := 16#FFFFFFFF)), Message := 'all bits set');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NumbersAreNotNaN" Id="{9bd61010-9a0f-49d2-bedc-31328c07c32a}">
+      <Declaration><![CDATA[
+METHOD PRIVATE NumbersAreNotNaN
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('NumbersAreNotNaN');
+
+AssertFalse(Condition := MBIDivB.F_IsNaN(Value := 0.0), Message := '0.0');
+AssertFalse(Condition := MBIDivB.F_IsNaN(Value := -1.5), Message := '-1.5');
+AssertFalse(Condition := MBIDivB.F_IsNaN(Value := FromBits(Bits := 16#7F7FFFFF)), Message := 'largest REAL');
+AssertFalse(Condition := MBIDivB.F_IsNaN(Value := FromBits(Bits := 16#FF7FFFFF)), Message := 'most negative REAL');
+AssertFalse(Condition := MBIDivB.F_IsNaN(Value := FromBits(Bits := 16#7F800000)), Message := '+infinity');
+AssertFalse(Condition := MBIDivB.F_IsNaN(Value := FromBits(Bits := 16#FF800000)), Message := '-infinity');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RealNaNIsNaN" Id="{f5b8818d-ef7a-46d1-8ef7-715299012fde}">
+      <Declaration><![CDATA[
+METHOD PRIVATE RealNaNIsNaN
+VAR
+    Pattern : MBIDivB.U_RealBits;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('RealNaNIsNaN');
+
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := MBIDivB.F_RealNaN()), Message := 'F_IsNaN(F_RealNaN())');
+Pattern.Value := MBIDivB.F_RealNaN();
+AssertEquals_DWORD(Expected := 16#7FC00000, Actual := Pattern.Bits, Message := 'bit pattern');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

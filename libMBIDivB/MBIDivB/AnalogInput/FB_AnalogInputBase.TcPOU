@@ -30,12 +30,8 @@ VAR
     // Error from the terminal status bits, empty while no bit is set.
     ConditionText : STRING(80);
 
-    // Moving average: ring buffer of the last FilterLength values.
-    FilterBuffer : ARRAY[1..GVL_Param.AI_FILTER_MAX_LENGTH] OF REAL;
-    FilterLength : UDINT;
-    FilterCount : UDINT;
-    FilterIndex : UDINT := 1;
-    FilterSum : LREAL;
+    // Moving average of Status.Value over Cfg.FilterSize calls.
+    Filter : FB_MovingAverage;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -54,9 +50,7 @@ METHOD RestartFilter
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[
-FilterCount := 0;
-FilterIndex := 1;
-FilterSum := 0.0;
+Filter.Restart();
 ]]></ST>
       </Implementation>
     </Method>
@@ -174,52 +168,17 @@ Status.StateText := 'ACTIVE';
     <Method Name="UpdateFilter" Id="{73f18961-1832-4f0e-a7e4-409388174079}">
       <Declaration><![CDATA[
 (*
-    Adds Status.Value to the moving average. O(1) per call: the sum is kept
-    in LREAL and recomputed once per pass through the ring to bound rounding
-    drift. Applies Cfg.FilterSize live and restarts the average on a change.
+    Adds Status.Value to the moving average (FB_MovingAverage). Applies
+    Cfg.FilterSize live, limited and written back; a change restarts the
+    average.
 *)
 METHOD PRIVATE UpdateFilter
-VAR
-    MaxLength : DINT;
-    Length : UDINT;
-    Index : UDINT;
-END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[
-MaxLength := UDINT_TO_DINT(GVL_Param.AI_FILTER_MAX_LENGTH);
-IF Cfg.FilterSize < 1 THEN
-    Cfg.FilterSize := 1;
-ELSIF Cfg.FilterSize > MaxLength THEN
-    Cfg.FilterSize := MaxLength;
-END_IF
-Length := DINT_TO_UDINT(Cfg.FilterSize);
-
-IF Length <> FilterLength THEN
-    FilterLength := Length;
-    FilterCount := 0;
-    FilterIndex := 1;
-    FilterSum := 0.0;
-END_IF
-
-IF FilterCount = FilterLength THEN
-    FilterSum := FilterSum - FilterBuffer[FilterIndex];
-ELSE
-    FilterCount := FilterCount + 1;
-END_IF
-FilterBuffer[FilterIndex] := Status.Value;
-FilterSum := FilterSum + Status.Value;
-
-FilterIndex := FilterIndex + 1;
-IF FilterIndex > FilterLength THEN
-    FilterIndex := 1;
-    FilterSum := 0.0;
-    FOR Index := 1 TO FilterCount DO
-        FilterSum := FilterSum + FilterBuffer[Index];
-    END_FOR
-END_IF
-
-Status.ValueFiltered := LREAL_TO_REAL(FilterSum / UDINT_TO_LREAL(FilterCount));
+Cfg.FilterSize := Filter.SetSize(Size := Cfg.FilterSize);
+Filter.AddValue(Value := Status.Value);
+Status.ValueFiltered := Filter.Mean;
 ]]></ST>
       </Implementation>
     </Method>
