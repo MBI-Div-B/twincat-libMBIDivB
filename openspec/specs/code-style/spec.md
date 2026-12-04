@@ -46,7 +46,7 @@ Compiled libraries, cached referenced libraries, backup files and refactoring lo
 - **THEN** none matches these patterns
 
 ### Requirement: Unit tests
-A separate TcUnit test PLC project in the repository SHALL test the scaling of analog inputs and outputs, the ramp, the moving average and its restart, the timed and trigger-gated counter/timer including missed triggers, waveform stepping and repetition, the trigger edge count, the shutter mode truth table, the LED maximum on time, the Femto amplifier bit code, gain validation, settling and current conversion, the end-position switch states, and the shutdown command handling without shutting down the test system. The tests SHALL NOT be part of the released library.
+A separate TcUnit test PLC project in the repository SHALL test the scaling of analog inputs and outputs, the ramp, the moving average and its restart, the timed and trigger-gated counter/timer including missed triggers, waveform stepping and repetition, the trigger edge count, the shutter mode truth table, the LED maximum on time, the Femto amplifier bit code, gain validation, settling and current conversion, the end-position switch states, the SENM3Dx value pass-through, offline detection, filtering and gain/channel command handshake against a simulated device, and the shutdown command handling without shutting down the test system. The tests SHALL NOT be part of the released library.
 
 #### Scenario: Trigger edge count regression
 - **WHEN** the test suite runs a trigger with `Count` 20
@@ -67,6 +67,10 @@ A separate TcUnit test PLC project in the repository SHALL test the scaling of a
 #### Scenario: Shutdown without shutting down
 - **WHEN** the test suite issues a shutdown command
 - **THEN** the state sequence and error handling are checked without a shutdown request reaching the operating system
+
+#### Scenario: SENM3Dx command handshake
+- **WHEN** the test suite issues an Apply against a simulated device that acknowledges, acknowledges with an error, or never acknowledges
+- **THEN** a test fails unless only the changed fields are selected, the counter is incremented once, and the resulting state and error match the senm3dx-sensor specification
 
 ### Requirement: Release process
 Each release SHALL have a semantic version that is identical in the project properties, the library version symbol and a git tag `vX.Y.Z`. All TcUnit tests SHALL pass before tagging. The compiled library SHALL be published as an asset of the release, not committed. The first release of this design SHALL be 1.0.0.
