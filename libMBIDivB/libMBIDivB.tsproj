@@ -88,6 +88,32 @@
       <OwnerB Name="TIID^Device 1 (EtherCAT)^Term 1 (EK1100)^Term 7 (EL1124)">
         <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Femto1.Overload" VarB="Channel 1^Input"/>
       </OwnerB>
+      <OwnerB Name="TIID^Device 5 (EtherCAT)^Box 8 (SENM3DX)">
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.ChannelEnable" VarB="Inputs^ChannelEnable"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.ChipStatus" VarB="Inputs^ChipStatus"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.CmdAck" VarB="Inputs^CmdAck"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.DeviceFlags" VarB="Inputs^DeviceFlags"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.EcState" VarB="InfoData^State"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.FieldX" VarB="Inputs^FieldX"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.FieldY" VarB="Inputs^FieldY"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.FieldZ" VarB="Inputs^FieldZ"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.GainX" VarB="Inputs^GainX"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.GainY" VarB="Inputs^GainY"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.GainZ" VarB="Inputs^GainZ"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.RawT" VarB="Inputs^RawT"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.RawX" VarB="Inputs^RawX"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.RawY" VarB="Inputs^RawY"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.RawZ" VarB="Inputs^RawZ"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.SampleCounter" VarB="Inputs^SampleCounter"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.Temperature" VarB="Inputs^Temperature"/>
+        <Link VarA="PlcTask Inputs^PRG_EXAMPLE.Hall2.WcState" VarB="WcState^WcState"/>
+        <Link VarA="PlcTask Outputs^PRG_EXAMPLE.Hall2.CmdCounter" VarB="Outputs^CmdCounter"/>
+        <Link VarA="PlcTask Outputs^PRG_EXAMPLE.Hall2.CmdMask" VarB="Outputs^CmdMask"/>
+        <Link VarA="PlcTask Outputs^PRG_EXAMPLE.Hall2.SetChannelEnable" VarB="Outputs^ChannelEnable"/>
+        <Link VarA="PlcTask Outputs^PRG_EXAMPLE.Hall2.SetGainX" VarB="Outputs^GainX"/>
+        <Link VarA="PlcTask Outputs^PRG_EXAMPLE.Hall2.SetGainY" VarB="Outputs^GainY"/>
+        <Link VarA="PlcTask Outputs^PRG_EXAMPLE.Hall2.SetGainZ" VarB="Outputs^GainZ"/>
+      </OwnerB>
     </OwnerA>
   </Mappings>
   <Project ProjectGUID="{00024DEB-7C6A-4AB0-B8EF-0F94FEE0FFA5}" ShowHideConfigurations="#x3c7" Target64Bit="true" TargetNetId="5.82.117.74.1.1">
@@ -1163,6 +1189,102 @@ Bit1: Value smaller than Limit1]]></Comment>
         </Box>
         <EtherCAT DcSyncMode="3"/>
       </Device>
+      <Device Id="5" Disabled="true" DevType="111" DevFlags="#x0003" AmsPort="28677" AmsNetId="5.82.117.74.6.1" RemoteName="Device 5 (EtherCAT)" InfoImageId="7">
+        <Name>Device 5 (EtherCAT)</Name>
+        <AddressInfo>
+          <Pnp>
+            <DeviceDesc>Ethernet 2 (X001)</DeviceDesc>
+            <DeviceName>\DEVICE\{DD05D5AD-2B6E-464B-AF9E-951B79E4EB7C}</DeviceName>
+            <DeviceData>00010552754a</DeviceData>
+          </Pnp>
+        </AddressInfo>
+        <Image Id="6" AddrType="9" ImageType="3">
+          <Name>Image</Name>
+        </Image>
+        <Box Id="8" BoxType="9099">
+          <Name>Box 8 (SENM3DX)</Name>
+          <ImageId>65</ImageId>
+          <EtherCAT SlaveType="1" PdiType="#x0380" CycleMBoxPollingTime="0" VendorId="#x00000001" ProductCode="#x00000001" RevisionNo="#x00000001" PortPhys="17" MaxSlotCount="256" MaxSlotGroupCount="1" SlotPdoIncrement="1" SlotIndexIncrement="16" Type="SENM3DX" Desc="SENM3DX" PortABoxInfo="#x00ffffff">
+            <SyncMan>001006006400010003000000000000000000001064010000</SyncMan>
+            <SyncMan>001221002000010004000000000000000000001220010000</SyncMan>
+            <Fmmu>0000000000000000001000020100000001000000000000000000000000000000</Fmmu>
+            <Fmmu>0000000000000000001200010100000002000000000000000000000000000000</Fmmu>
+            <DcMode>534d5f53796e63206f72204173796e00534d5f53796e63206f72204173796e6300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000</DcMode>
+            <DcMode>44435f53796e6300000000000000000044435f53796e63000000000000000000000000000000000000000000000000000000000040a1387700000000000000030100000000000000000000000000000000000000000000000000000000000000</DcMode>
+            <Pdo Name="Inputs" Index="#x1a00" Flags="#x0011" SyncMan="1">
+              <Entry Name="FieldX" Index="#x0006" Sub="#x01">
+                <Type>REAL</Type>
+              </Entry>
+              <Entry Name="FieldY" Index="#x0006" Sub="#x02">
+                <Type>REAL</Type>
+              </Entry>
+              <Entry Name="FieldZ" Index="#x0006" Sub="#x03">
+                <Type>REAL</Type>
+              </Entry>
+              <Entry Name="Temperature" Index="#x0006" Sub="#x04">
+                <Type>REAL</Type>
+              </Entry>
+              <Entry Name="SampleCounter" Index="#x0006" Sub="#x05">
+                <Type>UINT</Type>
+              </Entry>
+              <Entry Name="RawX" Index="#x0006" Sub="#x06">
+                <Type>UINT</Type>
+              </Entry>
+              <Entry Name="RawY" Index="#x0006" Sub="#x07">
+                <Type>UINT</Type>
+              </Entry>
+              <Entry Name="RawZ" Index="#x0006" Sub="#x08">
+                <Type>UINT</Type>
+              </Entry>
+              <Entry Name="RawT" Index="#x0006" Sub="#x09">
+                <Type>UINT</Type>
+              </Entry>
+              <Entry Name="GainX" Index="#x0006" Sub="#x0a">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="GainY" Index="#x0006" Sub="#x0b">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="GainZ" Index="#x0006" Sub="#x0c">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="ChannelEnable" Index="#x0006" Sub="#x0d">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="ChipStatus" Index="#x0006" Sub="#x0e">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="DeviceFlags" Index="#x0006" Sub="#x0f">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="CmdAck" Index="#x0006" Sub="#x10">
+                <Type>USINT</Type>
+              </Entry>
+            </Pdo>
+            <Pdo Name="Outputs" Index="#x1600" InOut="1" Flags="#x0011" SyncMan="0">
+              <Entry Name="GainX" Index="#x0005" Sub="#x01">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="GainY" Index="#x0005" Sub="#x02">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="GainZ" Index="#x0005" Sub="#x03">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="ChannelEnable" Index="#x0005" Sub="#x04">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="CmdMask" Index="#x0005" Sub="#x05">
+                <Type>USINT</Type>
+              </Entry>
+              <Entry Name="CmdCounter" Index="#x0005" Sub="#x06">
+                <Type>USINT</Type>
+              </Entry>
+            </Pdo>
+          </EtherCAT>
+        </Box>
+        <EtherCAT/>
+      </Device>
     </Io>
     <Plc>
       <Project AmsPort="851" FileArchiveSettings="#x000e" GUID="{75B04F5E-4F8A-462D-A2BE-0703EEBB57C9}" Name="MBIDivB" PrjFilePath="MBIDivB\MBIDivB.plcproj" ReloadTmc="true" SymbolicMapping="true" TmcFilePath="MBIDivB\MBIDivB.tmc">
@@ -1178,7 +1300,7 @@ Bit1: Value smaller than Limit1]]></Comment>
         </Instance>
       </Project>
       <Project AmsPort="852" FileArchiveSettings="#x000e" GUID="{0D1CFF21-19FB-41DC-808B-F3BDE03EB303}" Name="MBIDivB_Tests" PrjFilePath="MBIDivB_Tests\MBIDivB_Tests.plcproj" ReloadTmc="true" SymbolicMapping="true" TmcFilePath="MBIDivB_Tests\MBIDivB_Tests.tmc">
-        <Instance Id="#x08502040" KeepUnrestoredLinks="2" TcSmClass="TComPlcObjDef" TmcHash="{7384A43A-3522-127B-B31F-D244073A9B11}" TmcPath="MBIDivB_Tests\MBIDivB_Tests.tmc">
+        <Instance Id="#x08502040" KeepUnrestoredLinks="2" TcSmClass="TComPlcObjDef" TmcHash="{97CB3748-1258-4E39-B51C-3AD90F497A8A}" TmcPath="MBIDivB_Tests\MBIDivB_Tests.tmc">
           <CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
           <Contexts>
             <Context>
@@ -1243,6 +1365,30 @@ Bit1: Value smaller than Limit1]]></Comment>
             </Var>
             <Var>
               <Name>PRG_EXAMPLE.Hall1.SetGainZ</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.CmdCounter</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.CmdMask</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.SetChannelEnable</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.SetGainX</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.SetGainY</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.SetGainZ</Name>
               <Type>USINT</Type>
             </Var>
             <Var>
@@ -2830,6 +2976,78 @@ Bit1: Value smaller than Limit1]]></Comment>
             </Var>
             <Var>
               <Name>PRG_EXAMPLE.Hall1.WcState</Name>
+              <Type>BOOL</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.ChannelEnable</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.ChipStatus</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.CmdAck</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.DeviceFlags</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.EcState</Name>
+              <Type>UINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.FieldX</Name>
+              <Type>REAL</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.FieldY</Name>
+              <Type>REAL</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.FieldZ</Name>
+              <Type>REAL</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.GainX</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.GainY</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.GainZ</Name>
+              <Type>USINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.RawT</Name>
+              <Type>UINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.RawX</Name>
+              <Type>UINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.RawY</Name>
+              <Type>UINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.RawZ</Name>
+              <Type>UINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.SampleCounter</Name>
+              <Type>UINT</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.Temperature</Name>
+              <Type>REAL</Type>
+            </Var>
+            <Var>
+              <Name>PRG_EXAMPLE.Hall2.WcState</Name>
               <Type>BOOL</Type>
             </Var>
             <Var>

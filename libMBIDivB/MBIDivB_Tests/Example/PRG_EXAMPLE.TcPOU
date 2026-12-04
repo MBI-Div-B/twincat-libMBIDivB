@@ -20,6 +20,9 @@
     Hall1 is driven by FB_Senm3dxSimulator (Hall1Sim), a simulated SENM3Dx
     controller that acknowledges commands, so Apply works over ADS. The
     field values follow a sawtooth on X (0..10 mT) and constants on Y/Z.
+    Hall2 is linked to the real SENM3DX box of the test environment; while
+    that EtherCAT device is disabled it stays OFFLINE ('Offline: EtherCAT
+    state 0').
 
     Client-facing symbols: PRG_EXAMPLE.<instance>.Cmd/.Cfg/.Status, the data
     arrays PRG_EXAMPLE.Acq.Channel[c].Data and PRG_EXAMPLE.Ao1.Data, and
@@ -41,6 +44,7 @@ VAR
     Shutdown1 : FB_PlcShutdownTestable;
     Hall1 : MBIDivB.FB_Senm3dx;
     Hall1Sim : FB_Senm3dxSimulator;
+    Hall2 : MBIDivB.FB_Senm3dx;   // real SENM3DX box in the test environment
 
     // Written TRUE by the client: starts all triggers with Cfg.Enabled.
     StartAllTriggers : BOOL;
@@ -93,6 +97,7 @@ Led1();
 Valve1();
 Shutdown1();
 Hall1();
+Hall2();
 
 // Acquisition: channel inputs, then the block call, gated by trigger 1
 Acq.Channel[1].Input := Ai1.Status.Value;
