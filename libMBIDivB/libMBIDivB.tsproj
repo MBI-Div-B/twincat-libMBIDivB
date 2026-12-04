@@ -1300,7 +1300,7 @@ Bit1: Value smaller than Limit1]]></Comment>
         </Instance>
       </Project>
       <Project AmsPort="852" FileArchiveSettings="#x000e" GUID="{0D1CFF21-19FB-41DC-808B-F3BDE03EB303}" Name="MBIDivB_Tests" PrjFilePath="MBIDivB_Tests\MBIDivB_Tests.plcproj" ReloadTmc="true" SymbolicMapping="true" TmcFilePath="MBIDivB_Tests\MBIDivB_Tests.tmc">
-        <Instance Id="#x08502040" KeepUnrestoredLinks="2" TcSmClass="TComPlcObjDef" TmcHash="{97CB3748-1258-4E39-B51C-3AD90F497A8A}" TmcPath="MBIDivB_Tests\MBIDivB_Tests.tmc">
+        <Instance Id="#x08502040" KeepUnrestoredLinks="2" TcSmClass="TComPlcObjDef" TmcHash="{1C5F9DD0-9D37-E635-8FDA-B0A05E4FC090}" TmcPath="MBIDivB_Tests\MBIDivB_Tests.tmc">
           <CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
           <Contexts>
             <Context>
