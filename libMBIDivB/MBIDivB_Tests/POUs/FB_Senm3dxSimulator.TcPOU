@@ -1,0 +1,323 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_Senm3dxSimulator" Id="{15cfbb2c-8e2c-4f8b-8509-26c4d2708e95}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    FB_Senm3dxSimulator - simulated SENM3Dx controller for FB_Senm3dx
+
+    Reads the output variables of an FB_Senm3dx instance and writes its
+    input variables, as the controller and the EtherCAT master would
+    (controller repository, ethercat-interface spec of change
+    senm3dx-controller-v1). Call it once per cycle before the block, so the
+    block's outputs reach the simulated device one call later, as on the
+    bus:
+        Sim(Sensor := Hall1);
+        Hall1();
+
+    Per call, unless Frozen:
+    - SampleCounter advances by one (one sample per call), wrapping at 65535;
+    - EcState is 8 (OP) or 4 (SAFEOP) ORed with LinkFlags, WcState follows
+      WcError;
+    - on entering OP, CmdAck := CmdCounter without applying anything;
+    - in OP, a CmdCounter different from CmdAck starts a command with the
+      outputs of that call. It is acknowledged AckDelay calls later
+      (0 = in the same call): CmdAck := CmdCounter, CmdError set if the
+      command failed. It fails as a whole if AckWithError is set, a selected
+      gain code is above 3, or the sensor is not operational. A successful
+      command clears CmdError. With NoAck the command is never acknowledged;
+    - field values are FieldX/Y/Z while the sample is valid and the axis is
+      enabled, else NaN; the temperature is Temperature while valid, else NaN.
+      A sample is valid while DataValid and SensorOperational are TRUE.
+
+    Frozen keeps the whole input image unchanged, as the EtherCAT chip does
+    when the controller firmware hangs.
+
+    Gains at start: code 3 (+/-4000 mT) on all axes, all channels enabled.
+    PanelSetGain and PanelSetEnable change them as the front panel does.
+*)
+FUNCTION_BLOCK FB_Senm3dxSimulator
+VAR_INPUT
+    Op : BOOL := TRUE;                  // box in OP; FALSE = SAFEOP
+    LinkFlags : UINT;                   // upper bits of EcState, e.g. 16#3C00 as on a real box
+    WcError : BOOL;                     // working counter error
+    Frozen : BOOL;                      // input image frozen (firmware hang)
+    SensorOperational : BOOL := TRUE;
+    DataValid : BOOL := TRUE;           // FALSE = DataValid gap
+    FieldX : REAL;                      // mT, sent while valid and X enabled
+    FieldY : REAL;                      // mT
+    FieldZ : REAL;                      // mT
+    Temperature : REAL := 23.0;         // degC, sent while valid
+    CalValid : BOOL := TRUE;
+    CalCorrupt : BOOL;
+    AsicEepromInvalid : BOOL;
+    Overrange : BOOL;
+    ChipStatus : USINT;
+    AckDelay : UDINT;                   // calls from a counter change to the acknowledge
+    AckWithError : BOOL;                // acknowledge every command with CmdError
+    NoAck : BOOL;                       // never acknowledge
+END_VAR
+VAR_OUTPUT
+    CommandsReceived : UDINT;           // counter changes handled in OP
+    CommandsAcknowledged : UDINT;
+    LastMask : USINT;                   // CmdMask of the last command received
+    GainX : USINT := 3;                 // gain codes in effect
+    GainY : USINT := 3;
+    GainZ : USINT := 3;
+    ChannelEnable : USINT := 2#111;     // channels in effect, bit0 X, bit1 Y, bit2 Z
+END_VAR
+VAR_IN_OUT
+    Sensor : MBIDivB.FB_Senm3dx;
+END_VAR
+VAR
+    Counter : UINT;
+    Ack : USINT;
+    CmdError : BOOL;
+    WasOp : BOOL;
+    // Command received and not yet acknowledged.
+    Pending : BOOL;
+    PendingCalls : UDINT;
+    PendingCounter : USINT;
+    PendingMask : USINT;
+    PendingGainX : USINT;
+    PendingGainY : USINT;
+    PendingGainZ : USINT;
+    PendingEnable : USINT;
+    Valid : BOOL;
+    Flags : USINT;
+END_VAR
+VAR CONSTANT
+    EC_OP : UINT := 8;
+    EC_SAFEOP : UINT := 4;
+    RAW_ON : UINT := 32768;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+IF Frozen THEN
+    RETURN;
+END_IF
+
+// Acquisition and bus state
+Counter := Counter + 1;
+IF Op THEN
+    Sensor.EcState := EC_OP OR LinkFlags;
+ELSE
+    Sensor.EcState := EC_SAFEOP OR LinkFlags;
+END_IF
+Sensor.WcState := WcError;
+
+// Command handshake, only in OP
+IF Op THEN
+    IF NOT WasOp THEN
+        Ack := Sensor.CmdCounter;
+        Pending := FALSE;
+    ELSIF NOT Pending AND Sensor.CmdCounter <> Ack THEN
+        Pending := TRUE;
+        PendingCalls := 0;
+        PendingCounter := Sensor.CmdCounter;
+        PendingMask := Sensor.CmdMask;
+        PendingGainX := Sensor.SetGainX;
+        PendingGainY := Sensor.SetGainY;
+        PendingGainZ := Sensor.SetGainZ;
+        PendingEnable := Sensor.SetChannelEnable;
+        LastMask := PendingMask;
+        CommandsReceived := CommandsReceived + 1;
+    END_IF
+    IF Pending AND NOT NoAck THEN
+        IF PendingCalls >= AckDelay THEN
+            Execute();
+        ELSE
+            PendingCalls := PendingCalls + 1;
+        END_IF
+    END_IF
+END_IF
+WasOp := Op;
+
+// Input image
+Valid := DataValid AND SensorOperational;
+Sensor.FieldX := Field(Value := FieldX, Enabled := (ChannelEnable AND 2#001) <> 0);
+Sensor.FieldY := Field(Value := FieldY, Enabled := (ChannelEnable AND 2#010) <> 0);
+Sensor.FieldZ := Field(Value := FieldZ, Enabled := (ChannelEnable AND 2#100) <> 0);
+IF Valid THEN
+    Sensor.Temperature := Temperature;
+ELSE
+    Sensor.Temperature := MBIDivB.F_RealNaN();
+END_IF
+Sensor.SampleCounter := Counter;
+Sensor.RawX := Raw(Enabled := (ChannelEnable AND 2#001) <> 0);
+Sensor.RawY := Raw(Enabled := (ChannelEnable AND 2#010) <> 0);
+Sensor.RawZ := Raw(Enabled := (ChannelEnable AND 2#100) <> 0);
+Sensor.RawT := 19913;
+Sensor.GainX := GainX;
+Sensor.GainY := GainY;
+Sensor.GainZ := GainZ;
+Sensor.ChannelEnable := ChannelEnable;
+Sensor.ChipStatus := ChipStatus;
+Flags := 0;
+Flags.0 := Valid;
+Flags.1 := SensorOperational;
+Flags.2 := CalValid;
+Flags.3 := CalCorrupt;
+Flags.4 := AsicEepromInvalid;
+Flags.5 := Overrange;
+Flags.6 := CmdError;
+Sensor.DeviceFlags := Flags;
+Sensor.CmdAck := Ack;
+]]></ST>
+    </Implementation>
+    <Method Name="Execute" Id="{4024ecc4-7258-404e-8e92-b2d891b193e8}">
+      <Declaration><![CDATA[
+(*
+    Applies the pending command as a whole or not at all, and acknowledges it.
+*)
+METHOD PRIVATE Execute
+VAR
+    Failed : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+Failed := AckWithError OR NOT SensorOperational
+    OR ((PendingMask AND 2#001) <> 0 AND PendingGainX > 3)
+    OR ((PendingMask AND 2#010) <> 0 AND PendingGainY > 3)
+    OR ((PendingMask AND 2#100) <> 0 AND PendingGainZ > 3);
+
+IF NOT Failed THEN
+    IF (PendingMask AND 2#000001) <> 0 THEN
+        GainX := PendingGainX;
+    END_IF
+    IF (PendingMask AND 2#000010) <> 0 THEN
+        GainY := PendingGainY;
+    END_IF
+    IF (PendingMask AND 2#000100) <> 0 THEN
+        GainZ := PendingGainZ;
+    END_IF
+    IF (PendingMask AND 2#001000) <> 0 THEN
+        ChannelEnable := (ChannelEnable AND 2#110) OR (PendingEnable AND 2#001);
+    END_IF
+    IF (PendingMask AND 2#010000) <> 0 THEN
+        ChannelEnable := (ChannelEnable AND 2#101) OR (PendingEnable AND 2#010);
+    END_IF
+    IF (PendingMask AND 2#100000) <> 0 THEN
+        ChannelEnable := (ChannelEnable AND 2#011) OR (PendingEnable AND 2#100);
+    END_IF
+END_IF
+
+CmdError := Failed;
+Ack := PendingCounter;
+Pending := FALSE;
+CommandsAcknowledged := CommandsAcknowledged + 1;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Field" Id="{e383db4e-e691-4b6a-92b3-b4348b817300}">
+      <Declaration><![CDATA[
+(*
+    Value of one field axis in the input image: NaN unless the sample is
+    valid and the axis enabled.
+*)
+METHOD PRIVATE Field : REAL
+VAR_INPUT
+    Value : REAL;
+    Enabled : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+IF Valid AND Enabled THEN
+    Field := Value;
+ELSE
+    Field := MBIDivB.F_RealNaN();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PanelSetEnable" Id="{6d8502bc-7d5e-47fe-9eaf-470e2697fe54}">
+      <Declaration><![CDATA[
+(*
+    Front panel: switches a channel on or off. Axis 0 = X, 1 = Y, 2 = Z.
+*)
+METHOD PanelSetEnable
+VAR_INPUT
+    Axis : INT;
+    Enabled : BOOL;
+END_VAR
+VAR
+    AxisBit : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+AxisBit := SHL(USINT#1, Axis);
+IF Enabled THEN
+    ChannelEnable := ChannelEnable OR AxisBit;
+ELSE
+    ChannelEnable := ChannelEnable AND NOT AxisBit;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PanelSetGain" Id="{78d10642-30a3-476b-9f9a-a30225461858}">
+      <Declaration><![CDATA[
+(*
+    Front panel: sets the gain code of an axis. Axis 0 = X, 1 = Y, 2 = Z.
+*)
+METHOD PanelSetGain
+VAR_INPUT
+    Axis : INT;
+    Code : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+CASE Axis OF
+    0:
+        GainX := Code;
+    1:
+        GainY := Code;
+    2:
+        GainZ := Code;
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Raw" Id="{8f047f12-3ffe-4818-a4ac-fd9a8aa03fe6}">
+      <Declaration><![CDATA[
+(*
+    ADC counts of one field axis: 0 while the axis is off, as the sensor does.
+*)
+METHOD PRIVATE Raw : UINT
+VAR_INPUT
+    Enabled : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+IF Enabled THEN
+    Raw := RAW_ON;
+ELSE
+    Raw := 0;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetAck" Id="{fd033e7e-f5e2-4ba1-9840-8f016efe038b}">
+      <Declaration><![CDATA[
+(*
+    Sets CmdAck as left over from an earlier session, e.g. before a PLC
+    restart while the box stays in OP. Takes effect in the next call.
+*)
+METHOD SetAck
+VAR_INPUT
+    Value : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+Ack := Value;
+Pending := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

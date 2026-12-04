@@ -34,6 +34,9 @@
     <Compile Include="AnalogOutput\ST_AoStatus.TcDUT">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="Common\FB_MovingAverage.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="Common\F_CyclesToMs.TcPOU">
       <SubType>Code</SubType>
     </Compile>
@@ -43,13 +46,22 @@
     <Compile Include="Common\F_GetTaskCycleTime.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="Common\F_IsNaN.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="Common\F_MsToCycles.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Common\F_MsToCyclesAt.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="Common\F_RealNaN.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="Common\ST_StatusBase.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Common\U_RealBits.TcDUT">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="CounterTimer\E_CtState.TcDUT">
@@ -153,6 +165,21 @@
     <Compile Include="PlcShutdown\ST_ShutdownStatus.TcDUT">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="Senm3dx\E_Senm3dxState.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Senm3dx\FB_Senm3dx.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Senm3dx\ST_Senm3dxCfg.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Senm3dx\ST_Senm3dxCmd.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Senm3dx\ST_Senm3dxStatus.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="ShutterControl\FB_ShutterControl.TcPOU">
       <SubType>Code</SubType>
     </Compile>
@@ -179,6 +206,7 @@
     <Folder Include="LedControl"/>
     <Folder Include="MultiTrigger"/>
     <Folder Include="PlcShutdown"/>
+    <Folder Include="Senm3dx"/>
     <Folder Include="ShutterControl"/>
     <Folder Include="Version"/>
   </ItemGroup>
@@ -243,7 +271,7 @@
     <Application>{c1129484-9b40-4b6c-b171-4f0ad1261262}</Application>
     <Author>Michael Schneider</Author>
     <Company>MBI Div-B</Company>
-    <Description>Function blocks for data acquisition and experiment control (analog I/O, counter/timer, triggers, shutter, LED, flow meter, Femto amplifier, end-position switches, PLC shutdown).</Description>
+    <Description>Function blocks for data acquisition and experiment control (analog I/O, counter/timer, triggers, shutter, LED, flow meter, Femto amplifier, end-position switches, PLC shutdown, SENM3Dx Hall sensor).</Description>
     <DownloadApplicationInfo>true</DownloadApplicationInfo>
     <FileVersion>1.0.0.0</FileVersion>
     <GenerateTpy>false</GenerateTpy>
@@ -254,7 +282,7 @@
     <Name>MBIDivB</Name>
     <ProgramVersion>3.1.4024.0</ProgramVersion>
     <ProjectGuid>{75b04f5e-4f8a-462d-a2be-0703eebb57c9}</ProjectGuid>
-    <ProjectVersion>1.1.0.0</ProjectVersion>
+    <ProjectVersion>1.2.0.0</ProjectVersion>
     <Released>true</Released>
     <SchemaVersion>2.0</SchemaVersion>
     <SubObjectsSortedByName>True</SubObjectsSortedByName>

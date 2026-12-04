@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_Senm3dxStatus" Id="{14a1e406-641e-4db3-aea2-a2e5329a7431}">
+    <Declaration><![CDATA[
+(*
+    Status of FB_Senm3dx. State codes: see E_Senm3dxState. NaN marks a value
+    that is not available; see the block header.
+*)
+TYPE ST_Senm3dxStatus EXTENDS ST_StatusBase :
+STRUCT
+    FieldXMt : REAL;                // mT; field X as sent by the device, NaN while offline
+    FieldYMt : REAL;                // mT; field Y
+    FieldZMt : REAL;                // mT; field Z
+    TemperatureC : REAL;            // degC; sensor temperature
+    FieldXFilteredMt : REAL;        // mT; moving average of valid samples of field X
+    FieldYFilteredMt : REAL;        // mT; moving average of field Y
+    FieldZFilteredMt : REAL;        // mT; moving average of field Z
+    TemperatureFilteredC : REAL;    // degC; moving average of the temperature
+    DataValid : BOOL;               // device online and its DataValid flag set
+    GainCodeX : USINT;              // gain code in effect on X, 0..3
+    GainCodeY : USINT;              // gain code in effect on Y
+    GainCodeZ : USINT;              // gain code in effect on Z
+    RangeXMt : INT;                 // mT; range in effect on X: 20, 40, 400 or 4000
+    RangeYMt : INT;                 // mT; range in effect on Y
+    RangeZMt : INT;                 // mT; range in effect on Z
+    EnableX : BOOL;                 // channel X enabled in effect
+    EnableY : BOOL;                 // channel Y enabled in effect
+    EnableZ : BOOL;                 // channel Z enabled in effect
+    SensorOperational : BOOL;       // device flag: sensor present and identified
+    CalValid : BOOL;                // device flag: calibration valid and in use
+    CalCorrupt : BOOL;              // device flag: calibration corrupt, nominal coefficients in use
+    AsicEepromInvalid : BOOL;       // device flag: the sensor's own EEPROM is invalid
+    Overrange : BOOL;               // device flag: an enabled axis is at saturation
+    RawX : UINT;                    // ADC counts of X
+    RawY : UINT;                    // ADC counts of Y
+    RawZ : UINT;                    // ADC counts of Z
+    RawT : UINT;                    // ADC counts of the temperature
+    SampleCounter : UINT;           // device sample counter, +1 per sample at 1 kHz
+    ChipStatus : USINT;             // sensor STATUS register
+    EcState : UINT;                 // box InfoData State; low nibble 8 = OP
+    FilterSize : DINT;              // effective filter size
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

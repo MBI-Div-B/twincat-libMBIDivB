@@ -17,6 +17,13 @@
     Shutdown1 is FB_PlcShutdownTestable: its command handshake works, but no
     request ever reaches the operating system.
 
+    Hall1 is driven by FB_Senm3dxSimulator (Hall1Sim), a simulated SENM3Dx
+    controller that acknowledges commands, so Apply works over ADS. The
+    field values follow a sawtooth on X (0..10 mT) and constants on Y/Z.
+    Hall2 is linked to the real SENM3DX box of the test environment; while
+    that EtherCAT device is disabled it stays OFFLINE ('Offline: EtherCAT
+    state 0').
+
     Client-facing symbols: PRG_EXAMPLE.<instance>.Cmd/.Cfg/.Status, the data
     arrays PRG_EXAMPLE.Acq.Channel[c].Data and PRG_EXAMPLE.Ao1.Data, and
     PRG_EXAMPLE.StartAllTriggers for the group start of enabled triggers.
@@ -35,6 +42,9 @@ VAR
     Femto1 : MBIDivB.FB_FemtoAmplifier;
     Valve1 : MBIDivB.FB_EndPositionSwitches;
     Shutdown1 : FB_PlcShutdownTestable;
+    Hall1 : MBIDivB.FB_Senm3dx;
+    Hall1Sim : FB_Senm3dxSimulator;
+    Hall2 : MBIDivB.FB_Senm3dx;   // real SENM3DX box in the test environment
 
     // Written TRUE by the client: starts all triggers with Cfg.Enabled.
     StartAllTriggers : BOOL;
@@ -61,6 +71,11 @@ Led1.StatusWord := 16#0001;
 Ai2.Raw := 781250;  // 1.0 V with ELM3XXX_EXTENDED, 10 V
 Valve1.OpenSwitch := Cycle MOD 4000 < 1500;
 Valve1.ClosedSwitch := Cycle MOD 4000 >= 2000 AND Cycle MOD 4000 < 3500;
+Hall1Sim.FieldX := UDINT_TO_REAL(Cycle MOD 1000) * 0.01;
+Hall1Sim.FieldY := 1.5;
+Hall1Sim.FieldZ := -0.5;
+Hall1Sim.Temperature := 24.0;
+Hall1Sim(Sensor := Hall1);  // before the block, as the bus would
 
 // Group start of the enabled triggers, before the trigger calls
 IF StartAllTriggers THEN
@@ -81,6 +96,8 @@ Shutter1();
 Led1();
 Valve1();
 Shutdown1();
+Hall1();
+Hall2();
 
 // Acquisition: channel inputs, then the block call, gated by trigger 1
 Acq.Channel[1].Input := Ai1.Status.Value;

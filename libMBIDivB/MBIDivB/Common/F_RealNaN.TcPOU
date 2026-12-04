@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="F_RealNaN" Id="{28f420c9-6c3c-4338-b5e7-2cfac7d08742}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    Returns the quiet NaN 16#7FC00000 ("not a number"), the value the
+    library writes for a measurement that is not available.
+
+    Built from the bit pattern, without a floating-point operation. Test a
+    value with F_IsNaN, never with a comparison: every comparison with NaN
+    is FALSE, and on some runtimes it can raise an FPU exception.
+*)
+FUNCTION F_RealNaN : REAL
+VAR
+    Pattern : U_RealBits;
+END_VAR
+VAR CONSTANT
+    QUIET_NAN : DWORD := 16#7FC00000;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+Pattern.Bits := QUIET_NAN;
+F_RealNaN := Pattern.Value;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

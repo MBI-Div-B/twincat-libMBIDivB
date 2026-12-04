@@ -144,6 +144,7 @@ keeps using the last valid value. The live parameters are:
 | `FB_ShutterControl`  | `Mode`, `SoftwareSignal`                                       |
 | `FB_LedControl`      | `CurrentMa`                                                    |
 | `FB_FemtoAmplifier`  | `GainExponent`, `LowNoise`, `DcCoupling`, `SettlingTimeMs`     |
+| `FB_Senm3dx`         | `FilterSize`                                                   |
 
 ### Units
 
@@ -151,6 +152,8 @@ keeps using the last valid value. The live parameters are:
 - Voltages in volts, ramp velocities in volts per second (`VelocityVPerS`).
 - Currents in amperes (`CurrentA`) or milliamperes (`CurrentMa`), gains in
   volts per ampere (`GainVPerA`).
+- Magnetic fields and field ranges in millitesla (`FieldXMt`, `RangeXMt`),
+  temperatures in degrees Celsius (`TemperatureC`).
 - Times are rounded to whole PLC cycles. `Status` reports the effective time
   in ms, e.g. 2.4 ms configured on a 1 ms task reads 2.0 ms.
 
@@ -235,6 +238,66 @@ switches the output off.
   pass it as `Input`; call the input block before the amplifier block. The
   amplifier does not invert, so `CurrentA` has the sign of the input current.
 
+## SENM3DX setup for FB_Senm3dx
+
+`FB_Senm3dx` reads one Senis SENM3Dx controller (ESP32 + EasyCAT). The
+controller and its device description live in the controller repository
+(`SENM3DX`, `esi/SENM3DX.xml`, `docs/twincat-integration.md`).
+
+1. **ESI.** On the engineering PC, copy `esi/SENM3DX.xml` from the controller
+   repository to `C:\TwinCAT\3.1\Config\Io\EtherCAT\`, then in XAE
+   *TwinCAT → EtherCAT Devices → Reload Device Descriptions*. Scan the
+   EtherCAT master or add the box manually. A board whose EEPROM does not
+   match the ESI reports different PDO sizes and does not reach OP.
+2. **Process data.** One input PDO (33 bytes) and one output PDO (6 bytes);
+   there is no CoE mailbox, so nothing goes into a startup list.
+3. **Links.** Every variable of the block links to the entry of the same
+   name, except the four outputs that also exist as inputs, which carry the
+   prefix `Set`:
+
+| Box entry                          | Variable of `FB_Senm3dx`   | Type  |
+|------------------------------------|----------------------------|-------|
+| Inputs `FieldX`, `FieldY`, `FieldZ` | `FieldX`, `FieldY`, `FieldZ` | REAL |
+| Inputs `Temperature`               | `Temperature`              | REAL  |
+| Inputs `SampleCounter`             | `SampleCounter`            | UINT  |
+| Inputs `RawX`, `RawY`, `RawZ`, `RawT` | `RawX`, `RawY`, `RawZ`, `RawT` | UINT |
+| Inputs `GainX`, `GainY`, `GainZ`   | `GainX`, `GainY`, `GainZ`  | USINT |
+| Inputs `ChannelEnable`             | `ChannelEnable`            | USINT |
+| Inputs `ChipStatus`                | `ChipStatus`               | USINT |
+| Inputs `DeviceFlags`               | `DeviceFlags`              | USINT |
+| Inputs `CmdAck`                    | `CmdAck`                   | USINT |
+| Outputs `GainX`, `GainY`, `GainZ`  | `SetGainX`, `SetGainY`, `SetGainZ` | USINT |
+| Outputs `ChannelEnable`            | `SetChannelEnable`         | USINT |
+| Outputs `CmdMask`                  | `CmdMask`                  | USINT |
+| Outputs `CmdCounter`               | `CmdCounter`               | USINT |
+| `InfoData/State`                   | `EcState`                  | UINT  |
+| `WcState` `WcState`                | `WcState`                  | BOOL  |
+
+   `EcState` and `WcState` are required. Without the `EcState` link the
+   block reads state 0 and stays OFFLINE with `Offline: EtherCAT state 0`;
+   a linked box outside OP gives e.g. `Offline: EtherCAT state SAFEOP`.
+   In XAE the entry is `InfoData/State` under the box. If the box shows no
+   *InfoData* node, enable the state info data in the EtherCAT master's
+   advanced settings. Only the low nibble of `State` is the EtherCAT state
+   (8 = OP); the upper bits are link and error flags, so a box in OP can
+   read e.g. 15368 (16#3C08). `Status.EcState` shows the word as read.
+4. **Task.** Call the block every cycle of a task with ≤ 20 ms cycle time;
+   1 ms is recommended. The block treats the device as offline when its
+   sample counter is unchanged for 20 ms; on slower tasks a single unchanged
+   read already counts, with no margin for a missed frame.
+
+Behavior seen from a client:
+
+- Gain and channel settings are sent only by `Cmd.Apply`. The block never
+  sends settings at PLC start or after a reconnect, and the front panel has
+  equal authority: `Status` always shows the settings in effect, whoever set
+  them. `Cmd.Apply` follows the usual handshake; when the flag reads FALSE
+  the state is APPLYING or READY, and the outcome is known once it is READY.
+- Field and temperature values are NaN when a sample is not valid, an axis
+  is off, or the device is offline. Clients must accept NaN. `FB_CounterTimer`
+  records NaN like any other value, so a counter/timer point whose window
+  contains an invalid sample (e.g. during a gain switch) is NaN.
+
 ## FB_PlcShutdown
 
 `FB_PlcShutdown` lets a client shut the PLC down before its power is switched
@@ -258,6 +321,8 @@ from Linux and checks:
   start, a trigger-gated acquisition, and the readout of a data array;
 - a live gain change of the Femto amplifier, which must report SETTLING for
   the settling time, then READY with the new gain and current;
+- an Apply of `RangeYMt := 400` on `Hall1`, a SENM3Dx block driven by a
+  simulated controller, which must end READY with `Status.RangeYMt` 400;
 - `GVL_LibInfo.Version`.
 
 Setup, once per target (example: Linux host 192.168.122.1, TwinCAT VM
@@ -284,4 +349,5 @@ python tools/ads_example.py --target-net-id 192.168.122.18.1.1 \
 ```
 
 The script exits with status 1 if a check fails. It leaves the example
-blocks idle, except for `Ao1`, which returns to ramp mode.
+blocks idle, except for `Ao1`, which returns to ramp mode, and `Hall1`,
+which is set back to 4000 mT on Y.

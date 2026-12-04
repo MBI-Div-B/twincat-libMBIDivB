@@ -1,0 +1,185 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_MovingAverage" Id="{2c3e5950-20b2-47f6-9b2b-482141d7d032}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    FB_MovingAverage - moving average over the last Size values
+
+    Ring buffer of GVL_Param.AI_FILTER_MAX_LENGTH REALs (4 B each). Adding
+    a value costs O(1): the sum is kept in LREAL and recomputed from the
+    buffer once per pass through the ring, which bounds rounding drift.
+    Used by the analog input blocks and FB_Senm3dx; experiment programs may
+    use it too. It has no Cmd/Cfg/Status interface and is not meant to be
+    controlled over ADS.
+
+    The block body does nothing; use the methods and properties.
+
+    Use from ST:
+        Size := Average.SetSize(Size := Size);  // e.g. once per cycle
+        Average.AddValue(Value := x);
+        y := Average.Mean;
+
+    Methods:
+        SetSize(Size : DINT) : DINT
+                    limits Size to 1..GVL_Param.AI_FILTER_MAX_LENGTH and
+                    returns the effective size, for the caller to write
+                    back. If the effective size changes, the average
+                    restarts. The size is 1 until SetSize is called.
+        AddValue(Value : REAL)
+                    adds a value, dropping the oldest once Size values are
+                    stored. Never add NaN: it would make Mean NaN until
+                    it leaves the window (test with F_IsNaN first).
+        Restart()   empties the average; the size does not change.
+
+    Properties (read only):
+        Mean : REAL     mean of the stored values; NaN (F_RealNaN) while
+                        none is stored
+        Count : UDINT   number of stored values, 0..Size
+*)
+FUNCTION_BLOCK FB_MovingAverage
+VAR
+    Buffer : ARRAY[1..GVL_Param.AI_FILTER_MAX_LENGTH] OF REAL;
+    // Effective size, 1..AI_FILTER_MAX_LENGTH.
+    EffectiveSize : UDINT := 1;
+    // Number of stored values, 0..EffectiveSize.
+    Stored : UDINT;
+    // Buffer index the next value is written to, 1..EffectiveSize.
+    NextIndex : UDINT := 1;
+    // Sum of the stored values.
+    Sum : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+// Intentionally empty: use the methods and properties.
+]]></ST>
+    </Implementation>
+    <Method Name="AddValue" Id="{6b9337ac-597a-44c0-823a-0635082d34d1}">
+      <Declaration><![CDATA[
+(*
+    Adds a value, dropping the oldest once Size values are stored.
+*)
+METHOD AddValue
+VAR_INPUT
+    Value : REAL;
+END_VAR
+VAR
+    Index : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+IF Stored = EffectiveSize THEN
+    Sum := Sum - Buffer[NextIndex];
+ELSE
+    Stored := Stored + 1;
+END_IF
+Buffer[NextIndex] := Value;
+Sum := Sum + Value;
+
+NextIndex := NextIndex + 1;
+IF NextIndex > EffectiveSize THEN
+    // Once per pass: recompute the sum to bound rounding drift.
+    NextIndex := 1;
+    Sum := 0.0;
+    FOR Index := 1 TO Stored DO
+        Sum := Sum + Buffer[Index];
+    END_FOR
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="Count" Id="{c36a3009-e1c5-4140-8306-0d24648c905c}">
+      <Declaration><![CDATA[
+(*
+    Number of stored values, 0..Size.
+*)
+PROPERTY Count : UDINT
+]]></Declaration>
+      <Get Name="Get" Id="{99b26429-0e21-483d-ae84-93884ca3aeff}">
+        <Declaration><![CDATA[
+VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[
+Count := Stored;
+]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="Mean" Id="{082f00cb-6261-46de-ab68-19259f41125a}">
+      <Declaration><![CDATA[
+(*
+    Mean of the stored values; NaN while none is stored.
+*)
+PROPERTY Mean : REAL
+]]></Declaration>
+      <Get Name="Get" Id="{95295418-5345-4935-88d6-d65e755f0e5c}">
+        <Declaration><![CDATA[
+VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[
+IF Stored = 0 THEN
+    Mean := F_RealNaN();
+ELSE
+    Mean := LREAL_TO_REAL(Sum / UDINT_TO_LREAL(Stored));
+END_IF
+]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Method Name="Restart" Id="{61e19c22-89c4-4506-844c-87519326074f}">
+      <Declaration><![CDATA[
+(*
+    Empties the average: Mean is computed only from values added afterwards.
+    The size does not change.
+*)
+METHOD Restart
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+Stored := 0;
+NextIndex := 1;
+Sum := 0.0;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetSize" Id="{d512d2ca-758b-45b5-be9b-9273deb3523d}">
+      <Declaration><![CDATA[
+(*
+    Limits Size to 1..GVL_Param.AI_FILTER_MAX_LENGTH, restarts the average
+    if the effective size changes, and returns the effective size.
+*)
+METHOD SetSize : DINT
+VAR_INPUT
+    Size : DINT;
+END_VAR
+VAR
+    MaxSize : DINT;
+    Limited : DINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+MaxSize := UDINT_TO_DINT(GVL_Param.AI_FILTER_MAX_LENGTH);
+IF Size < 1 THEN
+    Limited := 1;
+ELSIF Size > MaxSize THEN
+    Limited := MaxSize;
+ELSE
+    Limited := Size;
+END_IF
+
+IF DINT_TO_UDINT(Limited) <> EffectiveSize THEN
+    EffectiveSize := DINT_TO_UDINT(Limited);
+    Restart();
+END_IF
+SetSize := Limited;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

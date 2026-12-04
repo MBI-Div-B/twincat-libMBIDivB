@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="E_Senm3dxState" Id="{8a4bc5d2-bdc3-4fd6-b720-f62dcf2f93ce}">
+    <Declaration><![CDATA[
+(*
+    States of FB_Senm3dx, reported as Status.State (code) and
+    Status.StateText (name). OFFLINE is 0, so an instance that has never
+    been called or linked reads as offline.
+*)
+{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_Senm3dxState :
+(
+    OFFLINE := 0,   // box not in OP, working counter error, or sample counter stagnant
+    NO_SENSOR := 1, // device online, sensor not operational
+    READY := 2,     // operational, no command outstanding
+    APPLYING := 3   // Apply sent, acknowledge pending
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,17 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="U_RealBits" Id="{866fe5a3-1ca1-4b11-9efc-f81f827bdb41}">
+    <Declaration><![CDATA[
+(*
+    A REAL and its IEEE 754 bit pattern in the same memory. Used by F_RealNaN
+    and F_IsNaN to create and test NaN without any floating-point operation.
+*)
+TYPE U_RealBits :
+UNION
+    Value : REAL;
+    Bits : DWORD;
+END_UNION
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

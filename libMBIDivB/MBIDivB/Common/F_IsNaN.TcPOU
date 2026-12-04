@@ -1,0 +1,32 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="F_IsNaN" Id="{791b8e5a-dd1a-43f4-80cd-ec844aa9439b}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    Returns TRUE if Value is NaN ("not a number"), of either sign, quiet or
+    signaling: exponent bits all ones and mantissa not zero. Infinity and
+    all numbers give FALSE.
+
+    Works on the bit pattern only, so no floating-point operation is made on
+    Value and no FPU exception can occur.
+*)
+FUNCTION F_IsNaN : BOOL
+VAR_INPUT
+    Value : REAL;
+END_VAR
+VAR
+    Pattern : U_RealBits;
+END_VAR
+VAR CONSTANT
+    EXPONENT_MASK : DWORD := 16#7F800000;
+    MANTISSA_MASK : DWORD := 16#007FFFFF;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+Pattern.Value := Value;
+F_IsNaN := (Pattern.Bits AND EXPONENT_MASK) = EXPONENT_MASK AND (Pattern.Bits AND MANTISSA_MASK) <> 0;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

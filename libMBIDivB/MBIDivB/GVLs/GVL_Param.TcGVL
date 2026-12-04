@@ -14,6 +14,7 @@
         FB_CounterTimer   CT_CHANNELS x CT_BUFFER_LENGTH x 4 B = 32 MiB
         FB_AnalogOutput   AO_WAVEFORM_LENGTH x 4 B             =  4 MiB
         FB_AnalogInput*   AI_FILTER_MAX_LENGTH x 4 B           =  4 KiB
+        FB_Senm3dx        4 x AI_FILTER_MAX_LENGTH x 4 B       = 16 KiB
         FB_FlowMeter      FLOW_BUFFER_LENGTH x 4 B             =  4 KiB
 *)
 {attribute 'qualified_only'}
@@ -24,7 +25,8 @@ VAR_GLOBAL CONSTANT
     CT_BUFFER_LENGTH : UDINT := 1048576;
     // Maximum number of waveform points of each FB_AnalogOutput.
     AO_WAVEFORM_LENGTH : UDINT := 1048576;
-    // Maximum moving-average length of the analog input blocks.
+    // Maximum moving-average length (FB_MovingAverage), used by the analog
+    // input blocks and FB_Senm3dx.
     AI_FILTER_MAX_LENGTH : UDINT := 1000;
     // Maximum number of rising edges per second FB_FlowMeter can count.
     FLOW_BUFFER_LENGTH : UDINT := 1000;

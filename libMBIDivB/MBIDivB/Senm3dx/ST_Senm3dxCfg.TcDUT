@@ -1,0 +1,29 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_Senm3dxCfg" Id="{16b3cbbd-5d54-4fe5-874b-c4c84e82cae4}">
+    <Declaration><![CDATA[
+(*
+    Configuration of FB_Senm3dx. See the block header. Not retained: after
+    a PLC start all ranges are 4000 mT, all channels enabled, filter size 50.
+    Ranges and enables are sent only by Cmd.Apply / Apply().
+*)
+TYPE ST_Senm3dxCfg :
+STRUCT
+    // Applied at Cmd.Apply. Measurement range per axis, mT: 20, 40, 400 or
+    // 4000 (+/- range).
+    RangeXMt : INT := 4000;
+    RangeYMt : INT := 4000;
+    RangeZMt : INT := 4000;
+    // Applied at Cmd.Apply. TRUE = channel enabled.
+    EnableX : BOOL := TRUE;
+    EnableY : BOOL := TRUE;
+    EnableZ : BOOL := TRUE;
+    // Live. Number of valid samples averaged into the filtered values,
+    // limited to 1..GVL_Param.AI_FILTER_MAX_LENGTH. A change restarts all
+    // four averages.
+    FilterSize : DINT := 50;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

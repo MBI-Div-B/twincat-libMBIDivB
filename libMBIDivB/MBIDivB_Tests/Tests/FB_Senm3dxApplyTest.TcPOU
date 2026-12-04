@@ -1,0 +1,549 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_Senm3dxApplyTest" Id="{a0021e30-9970-400c-9452-39f3944d095a}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    Tests of the FB_Senm3dx command handshake (specs/senm3dx-sensor: Apply
+    command, Nothing to apply, Apply rejected, Apply failure, No unrequested
+    commands) against FB_Senm3dxSimulator, and a smoke test of the
+    simulator's acknowledge delay.
+
+    Times assume the 1 ms test task: 500 ms = 500 calls. Each test has its
+    own simulator and block. The simulator starts in OP with all gains at
+    code 3 (4000 mT) and all channels on, so the default Cfg matches it.
+*)
+FUNCTION_BLOCK FB_Senm3dxApplyTest EXTENDS TcUnit.FB_TestSuite
+VAR
+    SimDelay : FB_Senm3dxSimulator;
+    HallDelay : MBIDivB.FB_Senm3dx;
+    SimChangeY : FB_Senm3dxSimulator;
+    HallChangeY : MBIDivB.FB_Senm3dx;
+    SimFlag : FB_Senm3dxSimulator;
+    HallFlag : MBIDivB.FB_Senm3dx;
+    SimNothing : FB_Senm3dxSimulator;
+    HallNothing : MBIDivB.FB_Senm3dx;
+    SimRange : FB_Senm3dxSimulator;
+    HallRange : MBIDivB.FB_Senm3dx;
+    SimOffline : FB_Senm3dxSimulator;
+    HallOffline : MBIDivB.FB_Senm3dx;
+    SimBusy : FB_Senm3dxSimulator;
+    HallBusy : MBIDivB.FB_Senm3dx;
+    SimRejects : FB_Senm3dxSimulator;
+    HallRejects : MBIDivB.FB_Senm3dx;
+    SimNoAck : FB_Senm3dxSimulator;
+    HallNoAck : MBIDivB.FB_Senm3dx;
+    SimLost : FB_Senm3dxSimulator;
+    HallLost : MBIDivB.FB_Senm3dx;
+    SimStart : FB_Senm3dxSimulator;
+    HallStart : MBIDivB.FB_Senm3dx;
+    SimReenter : FB_Senm3dxSimulator;
+    HallReenter : MBIDivB.FB_Senm3dx;
+    SimReset : FB_Senm3dxSimulator;
+    HallReset : MBIDivB.FB_Senm3dx;
+    SimSkip : FB_Senm3dxSimulator;
+    HallSkip : MBIDivB.FB_Senm3dx;
+    SimChannel : FB_Senm3dxSimulator;
+    HallChannel : MBIDivB.FB_Senm3dx;
+END_VAR
+VAR CONSTANT
+    OFFLINE : INT := 0;
+    READY : INT := 2;
+    APPLYING : INT := 3;
+    MASK_GAIN_Y : USINT := 2#000010;
+    MASK_ENABLE_Z : USINT := 2#100000;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+SimulatorAckDelay();
+ChangeYRange();
+FlagClearedOnAcceptance();
+ChannelEnableOnly();
+NothingToApply();
+InvalidRange();
+ApplyWhileOffline();
+ApplyWhileApplying();
+DeviceRejects();
+NoAcknowledge();
+SensorLostWhileApplying();
+PlcStartSendsNothing();
+DeviceReentersOp();
+CounterResetAppliesNothing();
+CounterSkipsAcknowledge();
+]]></ST>
+    </Implementation>
+    <Method Name="ApplyWhileApplying" Id="{39c991e7-f9c3-450b-a0b0-5e5e05d4c30f}">
+      <Declaration><![CDATA[
+METHOD PRIVATE ApplyWhileApplying
+VAR
+    Counter : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ApplyWhileApplying');
+
+SimBusy.NoAck := TRUE;
+Run(Sim := SimBusy, Hall := HallBusy, Calls := 2);
+HallBusy.Cfg.RangeYMt := 400;
+HallBusy.Cmd.Apply := TRUE;
+Run(Sim := SimBusy, Hall := HallBusy, Calls := 2);
+AssertEquals_INT(Expected := APPLYING, Actual := HallBusy.Status.State, Message := 'APPLYING');
+Counter := HallBusy.CmdCounter;
+
+HallBusy.Cfg.RangeYMt := 40;
+AssertFalse(Condition := HallBusy.Apply(), Message := 'second Apply rejected');
+Run(Sim := SimBusy, Hall := HallBusy, Calls := 1);
+AssertEquals_INT(Expected := APPLYING, Actual := HallBusy.Status.State, Message := 'outstanding command continues');
+AssertEquals_USINT(Expected := Counter, Actual := HallBusy.CmdCounter, Message := 'counter unchanged');
+AssertEquals_USINT(Expected := MASK_GAIN_Y, Actual := HallBusy.CmdMask, Message := 'mask unchanged');
+AssertEquals_USINT(Expected := 2, Actual := HallBusy.SetGainY, Message := 'requested gain unchanged');
+AssertEquals_STRING(Expected := 'Apply rejected: state APPLYING', Actual := HallBusy.Status.ErrorText, Message := 'ErrorText');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ApplyWhileOffline" Id="{77cfb2f3-9491-4bb2-a032-4faf6cefbc27}">
+      <Declaration><![CDATA[
+(*
+    The offline cause takes precedence in ErrorText; the rejection shows
+    once the device is online again, until the next accepted Apply.
+*)
+METHOD PRIVATE ApplyWhileOffline
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ApplyWhileOffline');
+
+Run(Sim := SimOffline, Hall := HallOffline, Calls := 2);
+SimOffline.Op := FALSE;
+Run(Sim := SimOffline, Hall := HallOffline, Calls := 2);
+HallOffline.Cfg.RangeYMt := 400;
+AssertFalse(Condition := HallOffline.Apply(), Message := 'Apply rejected');
+AssertEquals_INT(Expected := OFFLINE, Actual := HallOffline.Status.State, Message := 'State');
+AssertTrue(Condition := FIND(HallOffline.Status.ErrorText, 'Offline') > 0, Message := 'ErrorText names the state');
+AssertEquals_USINT(Expected := 0, Actual := HallOffline.CmdCounter, Message := 'nothing sent');
+
+SimOffline.Op := TRUE;
+Run(Sim := SimOffline, Hall := HallOffline, Calls := 2);
+AssertEquals_STRING(Expected := 'Apply rejected: state OFFLINE', Actual := HallOffline.Status.ErrorText, Message := 'rejection kept');
+AssertEquals_UDINT(Expected := 0, Actual := SimOffline.CommandsReceived, Message := 'no command received');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ChangeYRange" Id="{2ed0ca02-2fc1-4302-9a1b-fb9b7da1d5fc}">
+      <Declaration><![CDATA[
+(*
+    Y from 20 to 400 mT: only the Y gain is selected, the counter is
+    incremented once, READY with Status.RangeYMt 400 and no error.
+*)
+METHOD PRIVATE ChangeYRange
+VAR
+    Incremented : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ChangeYRange');
+
+SimChangeY.PanelSetGain(Axis := 1, Code := 0);
+Run(Sim := SimChangeY, Hall := HallChangeY, Calls := 2);
+AssertEquals_INT(Expected := 20, Actual := HallChangeY.Status.RangeYMt, Message := 'Y at 20 mT before');
+Incremented := HallChangeY.CmdCounter + 1;
+
+HallChangeY.Cfg.RangeYMt := 400;
+HallChangeY.Cmd.Apply := TRUE;
+Run(Sim := SimChangeY, Hall := HallChangeY, Calls := 1);
+AssertEquals_INT(Expected := APPLYING, Actual := HallChangeY.Status.State, Message := 'APPLYING');
+AssertEquals_USINT(Expected := MASK_GAIN_Y, Actual := HallChangeY.CmdMask, Message := 'only GainY selected');
+AssertEquals_USINT(Expected := 2, Actual := HallChangeY.SetGainY, Message := 'SetGainY code 2');
+AssertEquals_USINT(Expected := Incremented, Actual := HallChangeY.CmdCounter, Message := 'counter incremented once');
+
+Run(Sim := SimChangeY, Hall := HallChangeY, Calls := 3);
+AssertEquals_INT(Expected := READY, Actual := HallChangeY.Status.State, Message := 'READY');
+AssertEquals_INT(Expected := 400, Actual := HallChangeY.Status.RangeYMt, Message := 'RangeYMt');
+AssertFalse(Condition := HallChangeY.Status.Error, Message := 'Error');
+AssertEquals_USINT(Expected := 0, Actual := HallChangeY.CmdMask, Message := 'mask 0 when idle');
+AssertEquals_USINT(Expected := Incremented, Actual := HallChangeY.CmdCounter, Message := 'counter still incremented once');
+AssertEquals_UDINT(Expected := 1, Actual := SimChangeY.CommandsReceived, Message := 'one command');
+AssertEquals_USINT(Expected := MASK_GAIN_Y, Actual := SimChangeY.LastMask, Message := 'device saw only GainY');
+AssertEquals_USINT(Expected := 3, Actual := SimChangeY.GainX, Message := 'X unchanged');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ChannelEnableOnly" Id="{b233f784-6332-47d8-b77c-526b70033cd7}">
+      <Declaration><![CDATA[
+METHOD PRIVATE ChannelEnableOnly
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ChannelEnableOnly');
+
+Run(Sim := SimChannel, Hall := HallChannel, Calls := 2);
+HallChannel.Cfg.EnableZ := FALSE;
+HallChannel.Cmd.Apply := TRUE;
+Run(Sim := SimChannel, Hall := HallChannel, Calls := 1);
+AssertEquals_USINT(Expected := MASK_ENABLE_Z, Actual := HallChannel.CmdMask, Message := 'only the Z enable selected');
+AssertEquals_USINT(Expected := 2#011, Actual := HallChannel.SetChannelEnable, Message := 'SetChannelEnable');
+Run(Sim := SimChannel, Hall := HallChannel, Calls := 3);
+AssertEquals_INT(Expected := READY, Actual := HallChannel.Status.State, Message := 'READY');
+AssertFalse(Condition := HallChannel.Status.EnableZ, Message := 'Z off in effect');
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := HallChannel.Status.FieldZMt), Message := 'FieldZMt NaN');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CounterResetAppliesNothing" Id="{12060301-eea4-4d66-95ef-888e4a48d989}">
+      <Declaration><![CDATA[
+(*
+    PLC restart while the box stays in OP: the device still acknowledges
+    17 from the previous session; the counter restarts at 0 with mask 0,
+    so the device acknowledges 0 and applies nothing.
+*)
+METHOD PRIVATE CounterResetAppliesNothing
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('CounterResetAppliesNothing');
+
+SimReset.PanelSetGain(Axis := 0, Code := 1);
+SimReset(Sensor := HallReset);  // enters OP: baseline
+SimReset.SetAck(Value := 17);
+Run(Sim := SimReset, Hall := HallReset, Calls := 5);
+AssertEquals_UDINT(Expected := 1, Actual := SimReset.CommandsReceived, Message := 'counter change seen');
+AssertEquals_USINT(Expected := 0, Actual := SimReset.LastMask, Message := 'mask 0');
+AssertEquals_USINT(Expected := 0, Actual := HallReset.CmdAck, Message := 'acknowledged 0');
+AssertEquals_USINT(Expected := 1, Actual := SimReset.GainX, Message := 'X gain unchanged');
+AssertEquals_USINT(Expected := 3, Actual := SimReset.GainY, Message := 'Y gain unchanged');
+AssertEquals_INT(Expected := READY, Actual := HallReset.Status.State, Message := 'READY');
+AssertFalse(Condition := HallReset.Status.Error, Message := 'no error');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CounterSkipsAcknowledge" Id="{b81a717b-f503-46b8-a889-1f2a81e6d133}">
+      <Declaration><![CDATA[
+(*
+    If the incremented counter equals CmdAck, the device would see no
+    change; the block adds 1 more.
+*)
+METHOD PRIVATE CounterSkipsAcknowledge
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('CounterSkipsAcknowledge');
+
+SimSkip.NoAck := TRUE;
+SimSkip(Sensor := HallSkip);    // enters OP: baseline
+SimSkip.SetAck(Value := 1);
+Run(Sim := SimSkip, Hall := HallSkip, Calls := 2);
+AssertEquals_USINT(Expected := 1, Actual := HallSkip.CmdAck, Message := 'CmdAck 1');
+AssertEquals_USINT(Expected := 0, Actual := HallSkip.CmdCounter, Message := 'counter 0');
+
+HallSkip.Cfg.RangeXMt := 20;
+AssertTrue(Condition := HallSkip.Apply(), Message := 'Apply accepted');
+AssertEquals_USINT(Expected := 2, Actual := HallSkip.CmdCounter, Message := 'counter skips CmdAck');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceReentersOp" Id="{27662d7a-eed8-4bb4-9207-6f48314a2afd}">
+      <Declaration><![CDATA[
+METHOD PRIVATE DeviceReentersOp
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('DeviceReentersOp');
+
+Run(Sim := SimReenter, Hall := HallReenter, Calls := 2);
+HallReenter.Cfg.RangeZMt := 40;
+HallReenter.Cmd.Apply := TRUE;
+Run(Sim := SimReenter, Hall := HallReenter, Calls := 5);
+AssertEquals_INT(Expected := 40, Actual := HallReenter.Status.RangeZMt, Message := 'Z at 40 mT');
+AssertEquals_UDINT(Expected := 1, Actual := SimReenter.CommandsReceived, Message := 'one command');
+
+// Controller reboot: power-up gain on Z, then back to OP
+SimReenter.Op := FALSE;
+SimReenter.PanelSetGain(Axis := 2, Code := 3);
+Run(Sim := SimReenter, Hall := HallReenter, Calls := 5);
+SimReenter.Op := TRUE;
+Run(Sim := SimReenter, Hall := HallReenter, Calls := 30);
+AssertEquals_INT(Expected := READY, Actual := HallReenter.Status.State, Message := 'READY');
+AssertEquals_INT(Expected := 4000, Actual := HallReenter.Status.RangeZMt, Message := 'reports the power-up gain');
+AssertEquals_UDINT(Expected := 1, Actual := SimReenter.CommandsReceived, Message := 'no command after re-entering OP');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceRejects" Id="{e0264150-9553-488d-99a7-3661c67c6404}">
+      <Declaration><![CDATA[
+METHOD PRIVATE DeviceRejects
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('DeviceRejects');
+
+SimRejects.AckWithError := TRUE;
+Run(Sim := SimRejects, Hall := HallRejects, Calls := 2);
+HallRejects.Cfg.RangeYMt := 400;
+HallRejects.Cmd.Apply := TRUE;
+Run(Sim := SimRejects, Hall := HallRejects, Calls := 5);
+AssertEquals_INT(Expected := READY, Actual := HallRejects.Status.State, Message := 'READY');
+AssertTrue(Condition := HallRejects.Status.Error, Message := 'Error');
+AssertEquals_STRING(Expected := 'Apply failed: device rejected the command', Actual := HallRejects.Status.ErrorText, Message := 'ErrorText');
+AssertEquals_INT(Expected := 4000, Actual := HallRejects.Status.RangeYMt, Message := 'range actually in effect');
+AssertEquals_USINT(Expected := 0, Actual := HallRejects.CmdMask, Message := 'mask 0');
+
+Run(Sim := SimRejects, Hall := HallRejects, Calls := 50);
+AssertTrue(Condition := HallRejects.Status.Error, Message := 'error kept');
+
+SimRejects.AckWithError := FALSE;
+HallRejects.Cmd.Apply := TRUE;
+Run(Sim := SimRejects, Hall := HallRejects, Calls := 5);
+AssertFalse(Condition := HallRejects.Status.Error, Message := 'cleared by the next accepted Apply');
+AssertEquals_INT(Expected := 400, Actual := HallRejects.Status.RangeYMt, Message := 'applied the second time');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="FlagClearedOnAcceptance" Id="{aad1bc11-2dc5-4bda-8556-7645775a9fd3}">
+      <Declaration><![CDATA[
+METHOD PRIVATE FlagClearedOnAcceptance
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('FlagClearedOnAcceptance');
+
+Run(Sim := SimFlag, Hall := HallFlag, Calls := 2);
+HallFlag.Cfg.RangeXMt := 40;
+HallFlag.Cmd.Apply := TRUE;
+Run(Sim := SimFlag, Hall := HallFlag, Calls := 1);
+AssertFalse(Condition := HallFlag.Cmd.Apply, Message := 'flag cleared');
+AssertTrue(Condition := HallFlag.Status.State = APPLYING OR HallFlag.Status.State = READY, Message := 'APPLYING or READY');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="InvalidRange" Id="{18e8f7aa-3f91-49dc-be91-4b45634508f6}">
+      <Declaration><![CDATA[
+METHOD PRIVATE InvalidRange
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('InvalidRange');
+
+Run(Sim := SimRange, Hall := HallRange, Calls := 2);
+HallRange.Cfg.RangeXMt := 100;
+HallRange.Cmd.Apply := TRUE;
+Run(Sim := SimRange, Hall := HallRange, Calls := 3);
+AssertFalse(Condition := HallRange.Cmd.Apply, Message := 'flag cleared');
+AssertEquals_INT(Expected := READY, Actual := HallRange.Status.State, Message := 'State unchanged');
+AssertTrue(Condition := HallRange.Status.Error, Message := 'Error');
+AssertTrue(Condition := FIND(HallRange.Status.ErrorText, 'RangeXMt') > 0, Message := 'names RangeXMt');
+AssertTrue(Condition := FIND(HallRange.Status.ErrorText, '20, 40, 400 or 4000') > 0, Message := 'names the valid values');
+AssertEquals_USINT(Expected := 0, Actual := HallRange.CmdCounter, Message := 'nothing sent');
+AssertEquals_UDINT(Expected := 0, Actual := SimRange.CommandsReceived, Message := 'no command received');
+
+HallRange.Cfg.RangeXMt := 4000;
+AssertTrue(Condition := HallRange.Apply(), Message := 'valid Apply accepted');
+AssertFalse(Condition := HallRange.Status.Error, Message := 'error cleared by the accepted Apply');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NoAcknowledge" Id="{a5ef8bbc-0d59-463f-8501-e52415d376cb}">
+      <Declaration><![CDATA[
+METHOD PRIVATE NoAcknowledge
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('NoAcknowledge');
+
+SimNoAck.NoAck := TRUE;
+Run(Sim := SimNoAck, Hall := HallNoAck, Calls := 2);
+HallNoAck.Cfg.RangeYMt := 400;
+HallNoAck.Cmd.Apply := TRUE;
+Run(Sim := SimNoAck, Hall := HallNoAck, Calls := 1);   // Apply processed
+Run(Sim := SimNoAck, Hall := HallNoAck, Calls := 499);
+AssertEquals_INT(Expected := APPLYING, Actual := HallNoAck.Status.State, Message := 'APPLYING after 499 ms');
+Run(Sim := SimNoAck, Hall := HallNoAck, Calls := 1);
+AssertEquals_INT(Expected := READY, Actual := HallNoAck.Status.State, Message := 'READY after 500 ms');
+AssertTrue(Condition := HallNoAck.Status.Error, Message := 'Error');
+AssertEquals_STRING(Expected := 'Apply failed: no acknowledge within 500 ms', Actual := HallNoAck.Status.ErrorText, Message := 'ErrorText');
+AssertEquals_USINT(Expected := 0, Actual := HallNoAck.CmdMask, Message := 'mask 0');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NothingToApply" Id="{679a625b-50e5-4ed7-beb9-639319ceaf1b}">
+      <Declaration><![CDATA[
+METHOD PRIVATE NothingToApply
+VAR
+    Counter : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('NothingToApply');
+
+Run(Sim := SimNothing, Hall := HallNothing, Calls := 2);
+Counter := HallNothing.CmdCounter;
+HallNothing.Cmd.Apply := TRUE;
+Run(Sim := SimNothing, Hall := HallNothing, Calls := 1);
+AssertEquals_INT(Expected := READY, Actual := HallNothing.Status.State, Message := 'READY at once (default Cfg = device)');
+AssertEquals_USINT(Expected := Counter, Actual := HallNothing.CmdCounter, Message := 'no command sent');
+
+// Repeated Apply after a real change
+HallNothing.Cfg.RangeXMt := 400;
+HallNothing.Cmd.Apply := TRUE;
+Run(Sim := SimNothing, Hall := HallNothing, Calls := 5);
+AssertEquals_UDINT(Expected := 1, Actual := SimNothing.CommandsReceived, Message := 'first Apply sent');
+Counter := HallNothing.CmdCounter;
+AssertTrue(Condition := HallNothing.Apply(), Message := 'second Apply accepted');
+AssertEquals_INT(Expected := READY, Actual := HallNothing.Status.State, Message := 'stays READY');
+Run(Sim := SimNothing, Hall := HallNothing, Calls := 5);
+AssertEquals_USINT(Expected := Counter, Actual := HallNothing.CmdCounter, Message := 'second Apply sent nothing');
+AssertEquals_UDINT(Expected := 1, Actual := SimNothing.CommandsReceived, Message := 'still one command');
+AssertFalse(Condition := HallNothing.Status.Error, Message := 'no error');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PlcStartSendsNothing" Id="{1ff20d4b-4d50-4312-8600-5159a5493f66}">
+      <Declaration><![CDATA[
+(*
+    PLC start while the device runs with Y at +/-400 mT and Cfg.RangeYMt at
+    its default 4000.
+*)
+METHOD PRIVATE PlcStartSendsNothing
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('PlcStartSendsNothing');
+
+SimStart.PanelSetGain(Axis := 1, Code := 2);
+Run(Sim := SimStart, Hall := HallStart, Calls := 100);
+AssertEquals_INT(Expected := 400, Actual := HallStart.Status.RangeYMt, Message := 'RangeYMt');
+AssertEquals_USINT(Expected := 2, Actual := SimStart.GainY, Message := 'device Y gain unchanged');
+AssertEquals_UDINT(Expected := 0, Actual := SimStart.CommandsReceived, Message := 'no command');
+AssertEquals_USINT(Expected := 0, Actual := HallStart.CmdMask, Message := 'mask 0');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SensorLostWhileApplying" Id="{78c6ba51-c6a2-4d90-86c2-4811b63795ab}">
+      <Declaration><![CDATA[
+METHOD PRIVATE SensorLostWhileApplying
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('SensorLostWhileApplying');
+
+SimLost.NoAck := TRUE;
+Run(Sim := SimLost, Hall := HallLost, Calls := 2);
+HallLost.Cfg.RangeYMt := 400;
+HallLost.Cmd.Apply := TRUE;
+Run(Sim := SimLost, Hall := HallLost, Calls := 2);
+AssertEquals_INT(Expected := APPLYING, Actual := HallLost.Status.State, Message := 'APPLYING');
+
+SimLost.SensorOperational := FALSE;
+Run(Sim := SimLost, Hall := HallLost, Calls := 1);
+AssertEquals_INT(Expected := 1, Actual := HallLost.Status.State, Message := 'NO_SENSOR');
+AssertEquals_USINT(Expected := 0, Actual := HallLost.CmdMask, Message := 'mask 0');
+SimLost.SensorOperational := TRUE;
+Run(Sim := SimLost, Hall := HallLost, Calls := 1);
+AssertEquals_STRING(Expected := 'Apply failed: sensor not operational', Actual := HallLost.Status.ErrorText, Message := 'ErrorText');
+
+// Offline during APPLYING
+SimLost.NoAck := FALSE;
+Run(Sim := SimLost, Hall := HallLost, Calls := 3);
+SimLost.NoAck := TRUE;
+HallLost.Cfg.RangeYMt := 40;
+HallLost.Cmd.Apply := TRUE;
+Run(Sim := SimLost, Hall := HallLost, Calls := 2);
+AssertEquals_INT(Expected := APPLYING, Actual := HallLost.Status.State, Message := 'APPLYING again');
+SimLost.Op := FALSE;
+Run(Sim := SimLost, Hall := HallLost, Calls := 1);
+AssertEquals_INT(Expected := OFFLINE, Actual := HallLost.Status.State, Message := 'OFFLINE');
+SimLost.Op := TRUE;
+Run(Sim := SimLost, Hall := HallLost, Calls := 2);
+AssertEquals_INT(Expected := READY, Actual := HallLost.Status.State, Message := 'READY when online');
+AssertEquals_STRING(Expected := 'Apply failed: device offline', Actual := HallLost.Status.ErrorText, Message := 'ErrorText after offline');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SimulatorAckDelay" Id="{d979ccc1-91f2-422a-b88e-8a058cb475c2}">
+      <Declaration><![CDATA[
+(*
+    Smoke test of the simulator: with AckDelay 3 the acknowledge appears
+    3 calls after the call that sees the counter change.
+*)
+METHOD PRIVATE SimulatorAckDelay
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('SimulatorAckDelay');
+
+SimDelay.AckDelay := 3;
+Run(Sim := SimDelay, Hall := HallDelay, Calls := 2);
+HallDelay.Cfg.RangeYMt := 400;
+AssertTrue(Condition := HallDelay.Apply(), Message := 'Apply accepted');
+
+SimDelay(Sensor := HallDelay);  // sees the counter change
+AssertEquals_UDINT(Expected := 1, Actual := SimDelay.CommandsReceived, Message := 'command received');
+SimDelay(Sensor := HallDelay);
+SimDelay(Sensor := HallDelay);
+AssertTrue(Condition := HallDelay.CmdAck <> HallDelay.CmdCounter, Message := 'no ack after 2 calls');
+SimDelay(Sensor := HallDelay);
+AssertEquals_USINT(Expected := HallDelay.CmdCounter, Actual := HallDelay.CmdAck, Message := 'ack after 3 calls');
+AssertEquals_USINT(Expected := 2, Actual := SimDelay.GainY, Message := 'Y applied');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Run" Id="{c3724b90-cfb3-4575-8d0c-44f217deb008}">
+      <Declaration><![CDATA[
+(*
+    Simulates Calls cycles: simulator first, then the block.
+*)
+METHOD PRIVATE Run
+VAR_IN_OUT
+    Sim : FB_Senm3dxSimulator;
+    Hall : MBIDivB.FB_Senm3dx;
+END_VAR
+VAR_INPUT
+    Calls : INT;
+END_VAR
+VAR
+    Call : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+FOR Call := 1 TO Calls DO
+    Sim(Sensor := Hall);
+    Hall();
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

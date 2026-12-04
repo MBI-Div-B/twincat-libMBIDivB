@@ -1,0 +1,792 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_Senm3dx" Id="{901f9125-26bf-4dfa-96f6-85859befc743}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    FB_Senm3dx - Senis SENM3Dx 3D Hall sensor controller over EtherCAT
+
+    Reads field X/Y/Z and sensor temperature, which the controller acquires
+    at 1 kHz, with their validity and moving averages; sends gain and
+    channel enable through the controller's command handshake on request;
+    reports the settings in effect, the device flags, and an offline device
+    or a missing sensor. One instance per controller.
+
+    The block never sends settings on its own: not at PLC start, not when
+    the device comes online again, not when the settings in effect differ
+    from Cfg. Only an accepted Cmd.Apply / Apply() sends a command. The
+    front panel of the controller has equal authority: a panel change wins
+    until the next Apply, and Status always shows what is in effect.
+
+    NaN: a field value is NaN when the sample is not valid or the axis is
+    off, the temperature when the sample is not valid, as the device sends
+    them. While the device is offline, all field and temperature values in
+    Status, filtered or not, are NaN. Test with F_IsNaN, not with a
+    comparison. FB_CounterTimer records NaN like any other value, so a
+    point whose window contains an invalid sample is NaN.
+
+    Task: 1 ms recommended. The sample counter must change within 20 ms
+    (rounded up to whole cycles); on slower tasks one unchanged read
+    already means offline.
+
+    I/O (link in the I/O configuration to a SENM3DX box from the
+    controller's ESI, see README.md, "SENM3DX setup for FB_Senm3dx").
+    Inputs, TxPDO 0x1A00 "Inputs", variable = entry name:
+        FieldX         AT %I*  REAL   mT; NaN if not valid or X off
+        FieldY         AT %I*  REAL   mT
+        FieldZ         AT %I*  REAL   mT
+        Temperature    AT %I*  REAL   degC; NaN if not valid
+        SampleCounter  AT %I*  UINT   +1 per sample (1 kHz), wraps
+        RawX           AT %I*  UINT   ADC counts, 0 when X off
+        RawY           AT %I*  UINT
+        RawZ           AT %I*  UINT
+        RawT           AT %I*  UINT
+        GainX          AT %I*  USINT  gain code in effect, 0..3
+        GainY          AT %I*  USINT
+        GainZ          AT %I*  USINT
+        ChannelEnable  AT %I*  USINT  in effect: bit0 X, bit1 Y, bit2 Z
+        ChipStatus     AT %I*  USINT  sensor STATUS register
+        DeviceFlags    AT %I*  USINT  bit0 DataValid, bit1 SensorOperational,
+                                      bit2 CalValid, bit3 CalCorrupt,
+                                      bit4 AsicEepromInvalid, bit5 Overrange,
+                                      bit6 CmdError
+        CmdAck         AT %I*  USINT  handshake acknowledge
+    Box state, required (unlinked EcState reads 0 and keeps the block
+    OFFLINE with 'Offline: EtherCAT state 0'):
+        EcState        AT %I*  UINT   box InfoData "State"; low nibble 8 = OP,
+                                      upper bits are link and error flags
+        WcState        AT %I*  BOOL   box "WcState", TRUE = working counter error
+    Outputs, RxPDO 0x1600 "Outputs"; entries that also exist as inputs get
+    the prefix Set:
+        SetGainX          AT %Q*  USINT  entry GainX, requested gain code
+        SetGainY          AT %Q*  USINT  entry GainY
+        SetGainZ          AT %Q*  USINT  entry GainZ
+        SetChannelEnable  AT %Q*  USINT  entry ChannelEnable
+        CmdMask           AT %Q*  USINT  fields to apply; 0 while idle
+        CmdCounter        AT %Q*  USINT  incremented once per command
+
+    Use from ST, every cycle:
+        Hall1();
+        Acq.Channel[1].Input := Hall1.Status.FieldXMt;
+
+    Methods (ST):
+        Apply() : BOOL   same as Cmd.Apply; TRUE if accepted. Call it
+                         before the block call.
+
+    Cmd (written by the client, cleared by the block when processed):
+        Apply   BOOL    send RangeXMt/YMt/ZMt and EnableX/Y/Z of Cfg as one
+                        command, selecting only the fields that differ from
+                        the settings in effect. The state is APPLYING until
+                        the device acknowledges, then READY; when the flag
+                        reads FALSE, the state reads APPLYING or, if the
+                        device has already acknowledged, READY. If nothing
+                        differs, the command completes at once without
+                        sending anything. Rejected, sending nothing, if the
+                        state is not READY or a range is not 20, 40, 400 or
+                        4000. Fails if the device acknowledges with its
+                        CmdError flag, if no acknowledge arrives within
+                        500 ms, or if the device goes offline or the sensor
+                        stops being operational before the acknowledge.
+
+    Cfg (written by the client; not retained):
+        RangeXMt    INT   applied at Apply; mT, range +/-20, 40, 400 or
+                          4000 of X; default 4000
+        RangeYMt    INT   as RangeXMt, for Y
+        RangeZMt    INT   as RangeXMt, for Z
+        EnableX     BOOL  applied at Apply; TRUE = channel X on; default TRUE
+        EnableY     BOOL  as EnableX, for Y
+        EnableZ     BOOL  as EnableX, for Z
+        FilterSize  DINT  live; number of valid samples averaged, limited to
+                          1..GVL_Param.AI_FILTER_MAX_LENGTH and written back;
+                          default 50. A change restarts all four averages.
+
+    Status (read only):
+        State                 INT         0 OFFLINE, 1 NO_SENSOR, 2 READY,
+                                          3 APPLYING (see E_Senm3dxState).
+                                          OFFLINE while the box is not in OP,
+                                          its working counter reports an
+                                          error, or SampleCounter is unchanged
+                                          for 20 ms. NO_SENSOR while online
+                                          and SensorOperational is 0.
+        StateText             STRING(20)  name of State
+        Error                 BOOL        TRUE while offline or the sensor is
+                                          not operational, and after a
+                                          rejected or failed Apply until the
+                                          next accepted Apply
+        ErrorText             STRING(80)  the first of: offline cause
+                                          ('Offline: EtherCAT state <s>'
+                                          with <s> INIT, PREOP, BOOT,
+                                          SAFEOP or, for a state without
+                                          a name, its number, e.g. 0;
+                                          'Offline: working counter error',
+                                          'Offline: sample counter stagnant'),
+                                          'Sensor not operational', the
+                                          command error, e.g. 'Apply failed:
+                                          no acknowledge within 500 ms'
+        FieldXMt              REAL        mT; field X of this cycle as sent by
+                                          the device, NaN while offline
+        FieldYMt              REAL        mT; field Y
+        FieldZMt              REAL        mT; field Z
+        TemperatureC          REAL        degC; sensor temperature
+        FieldXFilteredMt      REAL        mT; mean of the last FilterSize
+                                          valid, non-NaN samples of X since
+                                          the last restart; NaN without such
+                                          a sample. An axis average restarts
+                                          when its gain or channel in effect
+                                          changes; all restart on a FilterSize
+                                          change and when the state becomes
+                                          OFFLINE or NO_SENSOR.
+        FieldYFilteredMt      REAL        mT; as FieldXFilteredMt, for Y
+        FieldZFilteredMt      REAL        mT; as FieldXFilteredMt, for Z
+        TemperatureFilteredC  REAL        degC; as FieldXFilteredMt, for the
+                                          temperature (no gain/channel restart)
+        DataValid             BOOL        online and DataValid set by the
+                                          device; FALSE e.g. for a few samples
+                                          during a gain switch
+        GainCodeX/Y/Z         USINT       gain code in effect, 0..3
+        RangeXMt/YMt/ZMt      INT         mT; range in effect, 20, 40, 400 or
+                                          4000 (codes 0..3)
+        EnableX/Y/Z           BOOL        channel in effect
+                                          (GainCode, Range and Enable keep
+                                          their last online value while
+                                          offline)
+        SensorOperational     BOOL        device flag: sensor present
+        CalValid              BOOL        device flag: calibration in use
+        CalCorrupt            BOOL        device flag: calibration corrupt,
+                                          nominal coefficients in use
+        AsicEepromInvalid     BOOL        device flag: sensor EEPROM invalid
+        Overrange             BOOL        device flag: an enabled axis is at
+                                          saturation (no error)
+        RawX/Y/Z/T            UINT        ADC counts
+        SampleCounter         UINT        device sample counter
+        ChipStatus            USINT       sensor STATUS register
+        EcState               UINT        box InfoData "State" as read; OP if
+                                          the low nibble is 8 (e.g. 16#3C08)
+        FilterSize            DINT        effective filter size
+    The calibration, EEPROM and overrange flags never set Error.
+*)
+FUNCTION_BLOCK FB_Senm3dx
+VAR_INPUT
+    Cmd : ST_Senm3dxCmd;
+    Cfg : ST_Senm3dxCfg;
+    FieldX AT %I* : REAL;
+    FieldY AT %I* : REAL;
+    FieldZ AT %I* : REAL;
+    Temperature AT %I* : REAL;
+    SampleCounter AT %I* : UINT;
+    RawX AT %I* : UINT;
+    RawY AT %I* : UINT;
+    RawZ AT %I* : UINT;
+    RawT AT %I* : UINT;
+    GainX AT %I* : USINT;
+    GainY AT %I* : USINT;
+    GainZ AT %I* : USINT;
+    ChannelEnable AT %I* : USINT;
+    ChipStatus AT %I* : USINT;
+    DeviceFlags AT %I* : USINT;
+    CmdAck AT %I* : USINT;
+    EcState AT %I* : UINT;
+    WcState AT %I* : BOOL;
+END_VAR
+VAR_OUTPUT
+    Status : ST_Senm3dxStatus;
+    SetGainX AT %Q* : USINT;
+    SetGainY AT %Q* : USINT;
+    SetGainZ AT %Q* : USINT;
+    SetChannelEnable AT %Q* : USINT;
+    CmdMask AT %Q* : USINT;
+    CmdCounter AT %Q* : USINT;
+END_VAR
+VAR
+    State : E_Senm3dxState := E_Senm3dxState.OFFLINE;
+
+    // Online test. FALSE until the first call after a PLC start.
+    Started : BOOL;
+    PreviousSampleCounter : UINT;
+    // Consecutive calls with an unchanged SampleCounter, up to the limit.
+    StagnantCalls : UDINT;
+    Online : BOOL;
+    SensorOperational : BOOL;
+    // Offline cause, empty while online.
+    OfflineText : STRING(80);
+
+    // Command handshake. The block is the only writer of the outputs.
+    RequestGainX : USINT;
+    RequestGainY : USINT;
+    RequestGainZ : USINT;
+    RequestEnable : USINT;
+    Mask : USINT;
+    Counter : USINT;
+    TimeoutCycles : UDINT;
+    ElapsedCycles : UDINT;
+    // Error of the last rejected or failed Apply, kept until an Apply is
+    // accepted.
+    CommandFailed : BOOL;
+    CommandText : STRING(80);
+
+    // Moving averages and the settings in effect of the previous call.
+    AverageX : FB_MovingAverage;
+    AverageY : FB_MovingAverage;
+    AverageZ : FB_MovingAverage;
+    AverageT : FB_MovingAverage;
+    PreviousGainX : USINT;
+    PreviousGainY : USINT;
+    PreviousGainZ : USINT;
+    PreviousEnable : USINT;
+END_VAR
+VAR CONSTANT
+    EC_STATE_MASK : UINT := 16#000F;
+    EC_STATE_OP : UINT := 8;
+    FLAG_DATA_VALID : USINT := 16#01;
+    FLAG_SENSOR_OPERATIONAL : USINT := 16#02;
+    FLAG_CAL_VALID : USINT := 16#04;
+    FLAG_CAL_CORRUPT : USINT := 16#08;
+    FLAG_ASIC_EEPROM_INVALID : USINT := 16#10;
+    FLAG_OVERRANGE : USINT := 16#20;
+    FLAG_CMD_ERROR : USINT := 16#40;
+    CHANNEL_X : USINT := 2#001;
+    CHANNEL_Y : USINT := 2#010;
+    CHANNEL_Z : USINT := 2#100;
+    STAGNATION_MS : LREAL := 20.0;
+    ACK_TIMEOUT_MS : LREAL := 500.0;
+    SENSOR_TEXT : STRING(80) := 'Sensor not operational';
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+// 1. Online test and sensor state, first in every call
+UpdateConditions();
+
+// 2. Outstanding command and state
+UpdateState();
+
+// 3. Command
+IF Cmd.Apply THEN
+    Cmd.Apply := FALSE;
+    Apply();
+END_IF
+
+// 4. Outputs, values, averages, status
+WriteOutputs();
+UpdateAverages();
+UpdateStatus();
+]]></ST>
+    </Implementation>
+    <Method Name="Apply" Id="{959b7423-4b14-43bf-b233-53a658ab5e8c}">
+      <Declaration><![CDATA[
+(*
+    Sends the ranges and channel enables of Cfg to the device; same as
+    Cmd.Apply. Returns TRUE if accepted.
+*)
+METHOD Apply : BOOL
+VAR
+    CodeX : USINT;
+    CodeY : USINT;
+    CodeZ : USINT;
+    Enable : USINT;
+    NewMask : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+Apply := FALSE;
+
+// Validation
+IF State <> E_Senm3dxState.READY THEN
+    Reject(Text := CONCAT('Apply rejected: state ', TO_STRING(State)));
+    RETURN;
+END_IF
+IF NOT RangeToCode(RangeMt := Cfg.RangeXMt, Code => CodeX) THEN
+    Reject(Text := RangeText(Name := 'RangeXMt', RangeMt := Cfg.RangeXMt));
+    RETURN;
+END_IF
+IF NOT RangeToCode(RangeMt := Cfg.RangeYMt, Code => CodeY) THEN
+    Reject(Text := RangeText(Name := 'RangeYMt', RangeMt := Cfg.RangeYMt));
+    RETURN;
+END_IF
+IF NOT RangeToCode(RangeMt := Cfg.RangeZMt, Code => CodeZ) THEN
+    Reject(Text := RangeText(Name := 'RangeZMt', RangeMt := Cfg.RangeZMt));
+    RETURN;
+END_IF
+
+// Accepted: select only the fields that differ from the settings in effect
+CommandFailed := FALSE;
+CommandText := '';
+Apply := TRUE;
+
+Enable := 0;
+Enable.0 := Cfg.EnableX;
+Enable.1 := Cfg.EnableY;
+Enable.2 := Cfg.EnableZ;
+NewMask := 0;
+NewMask.0 := CodeX <> GainX;
+NewMask.1 := CodeY <> GainY;
+NewMask.2 := CodeZ <> GainZ;
+NewMask.3 := (Enable AND CHANNEL_X) <> (ChannelEnable AND CHANNEL_X);
+NewMask.4 := (Enable AND CHANNEL_Y) <> (ChannelEnable AND CHANNEL_Y);
+NewMask.5 := (Enable AND CHANNEL_Z) <> (ChannelEnable AND CHANNEL_Z);
+IF NewMask = 0 THEN
+    // Nothing to apply: complete without sending a command.
+    UpdateStatus();
+    RETURN;
+END_IF
+
+RequestGainX := CodeX;
+RequestGainY := CodeY;
+RequestGainZ := CodeZ;
+RequestEnable := Enable;
+Mask := NewMask;
+// The device must see a counter different from its acknowledge.
+Counter := Counter + 1;
+IF Counter = CmdAck THEN
+    Counter := Counter + 1;
+END_IF
+TimeoutCycles := MAX(UDINT#1, F_MsToCycles(TimeMs := ACK_TIMEOUT_MS));
+ElapsedCycles := 0;
+State := E_Senm3dxState.APPLYING;
+
+WriteOutputs();
+UpdateStatus();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CodeToRange" Id="{01dd95f1-0c2d-412c-b570-ca05ac15d89b}">
+      <Declaration><![CDATA[
+(*
+    Range in mT of a gain code: 0 -> 20, 1 -> 40, 2 -> 400, 3 -> 4000;
+    0 for any other code.
+*)
+METHOD PRIVATE CodeToRange : INT
+VAR_INPUT
+    Code : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+CASE Code OF
+    0:
+        CodeToRange := 20;
+    1:
+        CodeToRange := 40;
+    2:
+        CodeToRange := 400;
+    3:
+        CodeToRange := 4000;
+ELSE
+    CodeToRange := 0;
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="EcStateName" Id="{3a934c6c-d1b6-4fa1-b58b-3925ab130941}">
+      <Declaration><![CDATA[
+(*
+    Name of the EtherCAT state in the low nibble of Code (the box's InfoData
+    State): INIT, PREOP, BOOT, SAFEOP or OP; for a state without a name its
+    number, e.g. '0' when EcState is not linked.
+*)
+METHOD PRIVATE EcStateName : STRING(20)
+VAR_INPUT
+    Code : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+CASE Code AND EC_STATE_MASK OF
+    1:
+        EcStateName := 'INIT';
+    2:
+        EcStateName := 'PREOP';
+    3:
+        EcStateName := 'BOOT';
+    4:
+        EcStateName := 'SAFEOP';
+    8:
+        EcStateName := 'OP';
+ELSE
+    EcStateName := UINT_TO_STRING(Code AND EC_STATE_MASK);
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="FailCommand" Id="{b51e6c2a-9a06-4e1e-980e-dabb776c4eb9}">
+      <Declaration><![CDATA[
+(*
+    Ends the outstanding command with a command error. The state becomes
+    READY here; UpdateState then sets OFFLINE or NO_SENSOR if they apply.
+*)
+METHOD PRIVATE FailCommand
+VAR_INPUT
+    Text : STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+CommandFailed := TRUE;
+CommandText := Text;
+Mask := 0;
+State := E_Senm3dxState.READY;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RangeText" Id="{37c155c8-d09d-43e0-83ba-3e4c3e11f813}">
+      <Declaration><![CDATA[
+(*
+    Error text of an invalid range, e.g.
+    'Apply rejected: RangeXMt 100 not 20, 40, 400 or 4000'.
+*)
+METHOD PRIVATE RangeText : STRING(80)
+VAR_INPUT
+    Name : STRING(20);
+    RangeMt : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+RangeText := CONCAT(CONCAT(CONCAT('Apply rejected: ', Name), CONCAT(' ', INT_TO_STRING(RangeMt))), ' not 20, 40, 400 or 4000');
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RangeToCode" Id="{72f42f2f-a071-4dd4-ba63-5997e3fc432c}">
+      <Declaration><![CDATA[
+(*
+    Gain code of a range in mT: 20 -> 0, 40 -> 1, 400 -> 2, 4000 -> 3.
+    Returns FALSE for any other range.
+*)
+METHOD PRIVATE RangeToCode : BOOL
+VAR_INPUT
+    RangeMt : INT;
+END_VAR
+VAR_OUTPUT
+    Code : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+RangeToCode := TRUE;
+CASE RangeMt OF
+    20:
+        Code := 0;
+    40:
+        Code := 1;
+    400:
+        Code := 2;
+    4000:
+        Code := 3;
+ELSE
+    Code := 0;
+    RangeToCode := FALSE;
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Reject" Id="{863eaec7-9eed-45b0-a3d5-d1e32189da84}">
+      <Declaration><![CDATA[
+(*
+    Reports a rejected Apply. Nothing is sent and the state does not change.
+*)
+METHOD PRIVATE Reject
+VAR_INPUT
+    Text : STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+CommandFailed := TRUE;
+CommandText := Text;
+UpdateStatus();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RestartAverages" Id="{7d34dd37-6ec3-4623-bb8b-2c186aaaa8e4}">
+      <Declaration><![CDATA[
+METHOD PRIVATE RestartAverages
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+AverageX.Restart();
+AverageY.Restart();
+AverageZ.Restart();
+AverageT.Restart();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="StagnationLimit" Id="{57544cc8-4115-4b9a-a598-57d886ee4251}">
+      <Declaration><![CDATA[
+(*
+    Number of consecutive calls with an unchanged SampleCounter after which
+    the device counts as offline: 20 ms in cycles of the calling task,
+    rounded up (rounding down would fire before 20 ms), at least 1.
+*)
+METHOD PRIVATE StagnationLimit : UDINT
+VAR
+    CycleTime : UDINT;
+    Cycles : LREAL;
+    MaxStagnantCalls : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+CycleTime := F_GetTaskCycleTime();
+IF CycleTime = 0 THEN
+    StagnationLimit := 1;
+    RETURN;
+END_IF
+
+Cycles := STAGNATION_MS * 10000.0 / UDINT_TO_LREAL(CycleTime);
+// LREAL_TO_UDINT rounds to the nearest integer; round up instead.
+MaxStagnantCalls := LREAL_TO_UDINT(Cycles);
+IF UDINT_TO_LREAL(MaxStagnantCalls) < Cycles THEN
+    MaxStagnantCalls := MaxStagnantCalls + 1;
+END_IF
+StagnationLimit := MAX(UDINT#1, MaxStagnantCalls);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="UpdateAverages" Id="{7044be08-d4f2-4340-87b8-614102d780a0}">
+      <Declaration><![CDATA[
+(*
+    Applies Cfg.FilterSize, restarts an axis average when its gain or
+    channel in effect changed, and adds the valid, non-NaN samples of an
+    online device. No floating-point operation is made on a NaN sample.
+*)
+METHOD PRIVATE UpdateAverages
+VAR
+    Changed : USINT;
+    DataValid : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+// Live filter size, limited and written back; a change restarts all four.
+Cfg.FilterSize := AverageX.SetSize(Size := Cfg.FilterSize);
+AverageY.SetSize(Size := Cfg.FilterSize);
+AverageZ.SetSize(Size := Cfg.FilterSize);
+AverageT.SetSize(Size := Cfg.FilterSize);
+
+// Gain or channel change in effect, whoever made it
+Changed := ChannelEnable XOR PreviousEnable;
+IF GainX <> PreviousGainX OR (Changed AND CHANNEL_X) <> 0 THEN
+    AverageX.Restart();
+END_IF
+IF GainY <> PreviousGainY OR (Changed AND CHANNEL_Y) <> 0 THEN
+    AverageY.Restart();
+END_IF
+IF GainZ <> PreviousGainZ OR (Changed AND CHANNEL_Z) <> 0 THEN
+    AverageZ.Restart();
+END_IF
+PreviousGainX := GainX;
+PreviousGainY := GainY;
+PreviousGainZ := GainZ;
+PreviousEnable := ChannelEnable;
+
+// Valid samples only
+DataValid := Online AND (DeviceFlags AND FLAG_DATA_VALID) <> 0;
+IF DataValid THEN
+    IF NOT F_IsNaN(Value := FieldX) THEN
+        AverageX.AddValue(Value := FieldX);
+    END_IF
+    IF NOT F_IsNaN(Value := FieldY) THEN
+        AverageY.AddValue(Value := FieldY);
+    END_IF
+    IF NOT F_IsNaN(Value := FieldZ) THEN
+        AverageZ.AddValue(Value := FieldZ);
+    END_IF
+    IF NOT F_IsNaN(Value := Temperature) THEN
+        AverageT.AddValue(Value := Temperature);
+    END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="UpdateConditions" Id="{5cb8893e-09fb-4a09-990b-03fd0b8df3de}">
+      <Declaration><![CDATA[
+(*
+    Online test: box in OP (low nibble of EcState = 8; the upper bits are
+    link and error flags and ignored), no working counter error, and SampleCounter
+    not stagnant. In the first call after a PLC start the counter counts as
+    changed.
+*)
+METHOD PRIVATE UpdateConditions
+VAR
+    MaxStagnantCalls : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+MaxStagnantCalls := StagnationLimit();
+IF NOT Started OR SampleCounter <> PreviousSampleCounter THEN
+    StagnantCalls := 0;
+ELSIF StagnantCalls < MaxStagnantCalls THEN
+    StagnantCalls := StagnantCalls + 1;
+END_IF
+PreviousSampleCounter := SampleCounter;
+Started := TRUE;
+
+IF (EcState AND EC_STATE_MASK) <> EC_STATE_OP THEN
+    OfflineText := CONCAT('Offline: EtherCAT state ', EcStateName(Code := EcState));
+ELSIF WcState THEN
+    OfflineText := 'Offline: working counter error';
+ELSIF StagnantCalls >= MaxStagnantCalls THEN
+    OfflineText := 'Offline: sample counter stagnant';
+ELSE
+    OfflineText := '';
+END_IF
+Online := OfflineText = '';
+SensorOperational := (DeviceFlags AND FLAG_SENSOR_OPERATIONAL) <> 0;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="UpdateState" Id="{6cea3f3a-6fd2-49d7-bc9f-f7187fdf8946}">
+      <Declaration><![CDATA[
+(*
+    Ends the outstanding command on acknowledge, timeout, offline or a lost
+    sensor, then sets the state from the conditions. All averages restart
+    when the state becomes OFFLINE or NO_SENSOR.
+*)
+METHOD PRIVATE UpdateState
+VAR
+    PreviousState : E_Senm3dxState;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+PreviousState := State;
+
+IF State = E_Senm3dxState.APPLYING THEN
+    IF NOT Online THEN
+        FailCommand(Text := 'Apply failed: device offline');
+    ELSIF NOT SensorOperational THEN
+        FailCommand(Text := 'Apply failed: sensor not operational');
+    ELSIF CmdAck = Counter THEN
+        // CmdError belongs to the same input image as the acknowledge.
+        IF (DeviceFlags AND FLAG_CMD_ERROR) <> 0 THEN
+            FailCommand(Text := 'Apply failed: device rejected the command');
+        END_IF
+        Mask := 0;
+        State := E_Senm3dxState.READY;
+    ELSE
+        ElapsedCycles := ElapsedCycles + 1;
+        IF ElapsedCycles >= TimeoutCycles THEN
+            FailCommand(Text := 'Apply failed: no acknowledge within 500 ms');
+        END_IF
+    END_IF
+END_IF
+
+IF State <> E_Senm3dxState.APPLYING THEN
+    Mask := 0;
+    IF NOT Online THEN
+        State := E_Senm3dxState.OFFLINE;
+    ELSIF NOT SensorOperational THEN
+        State := E_Senm3dxState.NO_SENSOR;
+    ELSE
+        State := E_Senm3dxState.READY;
+    END_IF
+END_IF
+
+IF State <> PreviousState AND (State = E_Senm3dxState.OFFLINE OR State = E_Senm3dxState.NO_SENSOR) THEN
+    RestartAverages();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="UpdateStatus" Id="{e737406a-7536-4cd9-9911-e5764d304a38}">
+      <Declaration><![CDATA[
+(*
+    Writes Status. Measured values pass through by assignment only; while
+    offline they are NaN, and the settings in effect keep their last online
+    value.
+*)
+METHOD PRIVATE UpdateStatus
+VAR
+    NaN : REAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+Status.State := TO_INT(State);
+Status.StateText := TO_STRING(State);
+IF NOT Online THEN
+    Status.Error := TRUE;
+    Status.ErrorText := OfflineText;
+ELSIF NOT SensorOperational THEN
+    Status.Error := TRUE;
+    Status.ErrorText := SENSOR_TEXT;
+ELSE
+    Status.Error := CommandFailed;
+    Status.ErrorText := CommandText;
+END_IF
+
+IF Online THEN
+    Status.FieldXMt := FieldX;
+    Status.FieldYMt := FieldY;
+    Status.FieldZMt := FieldZ;
+    Status.TemperatureC := Temperature;
+    Status.FieldXFilteredMt := AverageX.Mean;
+    Status.FieldYFilteredMt := AverageY.Mean;
+    Status.FieldZFilteredMt := AverageZ.Mean;
+    Status.TemperatureFilteredC := AverageT.Mean;
+    Status.DataValid := (DeviceFlags AND FLAG_DATA_VALID) <> 0;
+    Status.GainCodeX := GainX;
+    Status.GainCodeY := GainY;
+    Status.GainCodeZ := GainZ;
+    Status.RangeXMt := CodeToRange(Code := GainX);
+    Status.RangeYMt := CodeToRange(Code := GainY);
+    Status.RangeZMt := CodeToRange(Code := GainZ);
+    Status.EnableX := (ChannelEnable AND CHANNEL_X) <> 0;
+    Status.EnableY := (ChannelEnable AND CHANNEL_Y) <> 0;
+    Status.EnableZ := (ChannelEnable AND CHANNEL_Z) <> 0;
+ELSE
+    NaN := F_RealNaN();
+    Status.FieldXMt := NaN;
+    Status.FieldYMt := NaN;
+    Status.FieldZMt := NaN;
+    Status.TemperatureC := NaN;
+    Status.FieldXFilteredMt := NaN;
+    Status.FieldYFilteredMt := NaN;
+    Status.FieldZFilteredMt := NaN;
+    Status.TemperatureFilteredC := NaN;
+    Status.DataValid := FALSE;
+END_IF
+
+Status.SensorOperational := (DeviceFlags AND FLAG_SENSOR_OPERATIONAL) <> 0;
+Status.CalValid := (DeviceFlags AND FLAG_CAL_VALID) <> 0;
+Status.CalCorrupt := (DeviceFlags AND FLAG_CAL_CORRUPT) <> 0;
+Status.AsicEepromInvalid := (DeviceFlags AND FLAG_ASIC_EEPROM_INVALID) <> 0;
+Status.Overrange := (DeviceFlags AND FLAG_OVERRANGE) <> 0;
+Status.RawX := RawX;
+Status.RawY := RawY;
+Status.RawZ := RawZ;
+Status.RawT := RawT;
+Status.SampleCounter := SampleCounter;
+Status.ChipStatus := ChipStatus;
+Status.EcState := EcState;
+Status.FilterSize := Cfg.FilterSize;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="WriteOutputs" Id="{d9d03972-c157-4e9d-b056-ad3cbf3e9404}">
+      <Declaration><![CDATA[
+(*
+    Writes the output variables. CmdMask is 0 unless a command is
+    outstanding, so a counter change the device sees outside an Apply (e.g.
+    the counter starting at 0 after a PLC restart) applies nothing.
+*)
+METHOD PRIVATE WriteOutputs
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+SetGainX := RequestGainX;
+SetGainY := RequestGainY;
+SetGainZ := RequestGainZ;
+SetChannelEnable := RequestEnable;
+IF State = E_Senm3dxState.APPLYING THEN
+    CmdMask := Mask;
+ELSE
+    CmdMask := 0;
+END_IF
+CmdCounter := Counter;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

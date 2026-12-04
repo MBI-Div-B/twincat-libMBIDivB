@@ -1,0 +1,190 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_MovingAverageTest" Id="{82478f85-cf31-4344-bf73-19561cd012e7}" SpecialFunc="None">
+    <Declaration><![CDATA[
+(*
+    Tests of FB_MovingAverage (add-senm3dx-block, design Decision 5). The
+    test project keeps the default AI_FILTER_MAX_LENGTH of 1000.
+*)
+FUNCTION_BLOCK FB_MovingAverageTest EXTENDS TcUnit.FB_TestSuite
+VAR
+    AvgConstant : MBIDivB.FB_MovingAverage;
+    AvgFew : MBIDivB.FB_MovingAverage;
+    AvgSizeChange : MBIDivB.FB_MovingAverage;
+    AvgClamp : MBIDivB.FB_MovingAverage;
+    AvgRestart : MBIDivB.FB_MovingAverage;
+    AvgWraps : MBIDivB.FB_MovingAverage;
+END_VAR
+VAR CONSTANT
+    MAX_LENGTH : DINT := 1000;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+ConstantInput();
+FewerValuesThanSize();
+SizeChangeRestarts();
+SizeClamped();
+MeanNaNAfterRestart();
+SumAfterWraps();
+]]></ST>
+    </Implementation>
+    <Method Name="ConstantInput" Id="{2c578611-0b1e-468d-8d8f-6a66363f0501}">
+      <Declaration><![CDATA[
+METHOD PRIVATE ConstantInput
+VAR
+    Call : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('ConstantInput');
+
+AvgConstant.SetSize(Size := 10);
+FOR Call := 1 TO 25 DO
+    AvgConstant.AddValue(Value := 2.5);
+END_FOR
+AssertEquals_REAL(Expected := 2.5, Actual := AvgConstant.Mean, Delta := 1.0E-6, Message := 'Mean');
+AssertEquals_UDINT(Expected := 10, Actual := AvgConstant.Count, Message := 'Count limited to the size');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="FewerValuesThanSize" Id="{86ac184b-c41e-4379-8e6b-378ba8740bd6}">
+      <Declaration><![CDATA[
+METHOD PRIVATE FewerValuesThanSize
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('FewerValuesThanSize');
+
+AvgFew.SetSize(Size := 10);
+AvgFew.AddValue(Value := 1.0);
+AvgFew.AddValue(Value := 2.0);
+AvgFew.AddValue(Value := 6.0);
+AssertEquals_REAL(Expected := 3.0, Actual := AvgFew.Mean, Delta := 1.0E-6, Message := 'mean of the 3 values');
+AssertEquals_UDINT(Expected := 3, Actual := AvgFew.Count, Message := 'Count');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="MeanNaNAfterRestart" Id="{43cf3f53-bdc0-48a2-9bfd-cb35702f66b9}">
+      <Declaration><![CDATA[
+METHOD PRIVATE MeanNaNAfterRestart
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('MeanNaNAfterRestart');
+
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := AvgRestart.Mean), Message := 'NaN before the first value');
+AvgRestart.SetSize(Size := 4);
+AvgRestart.AddValue(Value := 7.0);
+AvgRestart.AddValue(Value := 9.0);
+AvgRestart.Restart();
+AssertTrue(Condition := MBIDivB.F_IsNaN(Value := AvgRestart.Mean), Message := 'NaN after Restart');
+AssertEquals_UDINT(Expected := 0, Actual := AvgRestart.Count, Message := 'Count after Restart');
+AssertEquals_DINT(Expected := 4, Actual := AvgRestart.SetSize(Size := 4), Message := 'size kept');
+AvgRestart.AddValue(Value := 3.0);
+AssertEquals_REAL(Expected := 3.0, Actual := AvgRestart.Mean, Delta := 1.0E-6, Message := 'only values after Restart');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SizeChangeRestarts" Id="{b94d1785-220b-421c-a565-812b1ef6af21}">
+      <Declaration><![CDATA[
+METHOD PRIVATE SizeChangeRestarts
+VAR
+    Call : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('SizeChangeRestarts');
+
+AvgSizeChange.SetSize(Size := 10);
+FOR Call := 1 TO 10 DO
+    AvgSizeChange.AddValue(Value := 1.0);
+END_FOR
+AvgSizeChange.SetSize(Size := 10);
+AssertEquals_UDINT(Expected := 10, Actual := AvgSizeChange.Count, Message := 'same size keeps the values');
+AvgSizeChange.SetSize(Size := 5);
+AssertEquals_UDINT(Expected := 0, Actual := AvgSizeChange.Count, Message := 'Count after the size change');
+AvgSizeChange.AddValue(Value := 4.0);
+AssertEquals_REAL(Expected := 4.0, Actual := AvgSizeChange.Mean, Delta := 1.0E-6, Message := 'no old values after the size change');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SizeClamped" Id="{c5a3eca4-e978-458f-b814-d72d7c6eac7f}">
+      <Declaration><![CDATA[
+METHOD PRIVATE SizeClamped
+VAR
+    Call : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('SizeClamped');
+
+AssertEquals_DINT(Expected := 1, Actual := AvgClamp.SetSize(Size := 0), Message := 'size 0 returns 1');
+AvgClamp.AddValue(Value := 1.0);
+AvgClamp.AddValue(Value := 8.0);
+AssertEquals_REAL(Expected := 8.0, Actual := AvgClamp.Mean, Delta := 1.0E-6, Message := 'size 1 keeps the last value');
+AssertEquals_DINT(Expected := 1, Actual := AvgClamp.SetSize(Size := -5), Message := 'negative size returns 1');
+AssertEquals_DINT(Expected := MAX_LENGTH, Actual := AvgClamp.SetSize(Size := MAX_LENGTH + 1), Message := 'size above the maximum');
+FOR Call := 1 TO 1500 DO
+    AvgClamp.AddValue(Value := 2.0);
+END_FOR
+AssertEquals_UDINT(Expected := DINT_TO_UDINT(MAX_LENGTH), Actual := AvgClamp.Count, Message := 'Count at the maximum size');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SumAfterWraps" Id="{2d97b84d-0702-4547-a4d7-9967a0c30d5e}">
+      <Declaration><![CDATA[
+(*
+    Values that are not exact in binary, through 10 passes of the ring plus
+    3 values: the mean must match a sum of the last 7 values computed fresh.
+*)
+METHOD PRIVATE SumAfterWraps
+VAR
+    Call : INT;
+    Value : REAL;
+    Values : ARRAY[1..73] OF REAL;
+    FreshSum : LREAL;
+    Expected : LREAL;
+END_VAR
+VAR CONSTANT
+    WINDOW : INT := 7;
+    CALLS : INT := 73;  // 10 x WINDOW + 3
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('SumAfterWraps');
+
+AvgWraps.SetSize(Size := WINDOW);
+FOR Call := 1 TO CALLS DO
+    Value := 1000.3 + 0.1 * INT_TO_REAL(Call);
+    Values[Call] := Value;
+    AvgWraps.AddValue(Value := Value);
+END_FOR
+
+FreshSum := 0.0;
+FOR Call := CALLS - WINDOW + 1 TO CALLS DO
+    FreshSum := FreshSum + REAL_TO_LREAL(Values[Call]);
+END_FOR
+Expected := FreshSum / INT_TO_LREAL(WINDOW);
+AssertEquals_LREAL(Expected := Expected, Actual := REAL_TO_LREAL(AvgWraps.Mean), Delta := ABS(Expected) * 1.0E-6, Message := 'Mean after 10 wraps');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

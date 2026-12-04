@@ -20,6 +20,10 @@ VAR
     FemtoAmplifierTest : FB_FemtoAmplifierTest;
     EndPositionSwitchesTest : FB_EndPositionSwitchesTest;
     PlcShutdownTest : FB_PlcShutdownTest;
+    NaNTest : FB_NaNTest;
+    MovingAverageTest : FB_MovingAverageTest;
+    Senm3dxTest : FB_Senm3dxTest;
+    Senm3dxApplyTest : FB_Senm3dxApplyTest;
 END_VAR
 ]]></Declaration>
     <Implementation>
